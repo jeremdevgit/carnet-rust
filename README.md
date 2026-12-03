@@ -30,7 +30,7 @@ Carnet de notes is a native Windows notebook app with a Liquid Glass inspired li
 ## Features
 
 - **Notebooks** in a tree (rename, move, safe delete), Markdown editing and preview, internal links, duplication.
-- **To-dos** with due dates, **tags** (rename, merge, remove), text search, paginated lists.
+- **To-dos** with due dates, **tags** (rename, merge, remove), full-text search (encrypted SQLite FTS5 index, accent-insensitive, Chinese/Japanese, highlighted matches), paginated lists.
 - **Autosave** every 800 ms, Ctrl+S / Ctrl+N, 100 snapshots per note, trash with recovery.
 - Local **image previews** (PNG/JPEG); remote images and unknown URL handlers are blocked.
 - **Import/export**: UTF-8 Markdown and experimental JEX (exports are unencrypted, with a warning).

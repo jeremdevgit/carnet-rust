@@ -30,7 +30,7 @@ Carnet de notes est une application de carnets native pour Windows, à l'interfa
 ## Fonctions
 
 - **Carnets** en arborescence (renommer, déplacer, suppression sûre), édition et aperçu Markdown, liens internes, duplication.
-- **Tâches** avec échéances, **étiquettes** (renommer, fusionner, retirer), recherche de texte, listes paginées.
+- **Tâches** avec échéances, **étiquettes** (renommer, fusionner, retirer), recherche plein texte (index SQLite FTS5 chiffré, insensible aux accents, chinois/japonais, résultats surlignés), listes paginées.
 - **Enregistrement automatique** toutes les 800 ms, Ctrl+S / Ctrl+N, 100 versions par note, corbeille avec récupération.
 - **Aperçus d'images** locales (PNG/JPEG) ; images distantes et liens inconnus bloqués.
 - **Import/export** : Markdown UTF-8 et JEX expérimental (exports non chiffrés, avec avertissement).

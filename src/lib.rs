@@ -8,8 +8,11 @@ pub mod exchange;
 pub mod i18n;
 mod management;
 pub mod media;
+pub mod search;
 pub mod store;
 pub mod sync;
+#[cfg(test)]
+mod sync_e2e;
 pub mod vault;
 mod webdav;
 
@@ -42,14 +45,24 @@ pub fn id() -> String {
 pub fn now() -> i64 {
     jiff::Timestamp::now().as_millisecond()
 }
+/// Brings any millisecond value into the range jiff can represent (up to 9999-12-30T22:59 UTC
+/// at the top): an absurd timestamp read from a remote file must not make a whole
+/// synchronisation or export fail.
+/// Bounds of `jiff::Timestamp::from_millisecond`.
+const CLAMP_MIN_MS: i64 = -377_705_023_201_000;
+const CLAMP_MAX_MS: i64 = 253_402_207_200_000;
+fn clamp_timestamp(ms: i64) -> jiff::Timestamp {
+    let (min, max) = (CLAMP_MIN_MS, CLAMP_MAX_MS);
+    jiff::Timestamp::from_millisecond(ms.clamp(min, max)).unwrap_or(jiff::Timestamp::UNIX_EPOCH)
+}
 /// Millisecond timestamp -> `2024-01-31T12:00:00.123Z` (Joplin / ISO 8601, always 3 decimals, UTC).
 pub(crate) fn iso_millis(ms: i64) -> Option<String> {
-    let t = jiff::Timestamp::from_millisecond(ms).ok()?;
+    let t = clamp_timestamp(ms);
     Some(t.strftime("%Y-%m-%dT%H:%M:%S.%3fZ").to_string())
 }
 /// Millisecond timestamp -> UTC text with an arbitrary strftime format.
 pub fn format_utc(ms: i64, fmt: &str) -> Option<String> {
-    let t = jiff::Timestamp::from_millisecond(ms).ok()?;
+    let t = clamp_timestamp(ms);
     Some(t.strftime(fmt).to_string())
 }
 /// RFC 3339 (any offset) -> milliseconds since the epoch.
@@ -68,8 +81,13 @@ pub(crate) fn parse_rfc2822_ms(s: &str) -> Option<i64> {
 /// `YYYY-MM-DD` -> milliseconds at 12:00 UTC of that day.
 pub fn date_noon_ms(s: &str) -> Option<i64> {
     let d = jiff::civil::Date::strptime("%Y-%m-%d", s).ok()?;
-    let t = d.at(12, 0, 0, 0).to_zoned(jiff::tz::TimeZone::UTC).ok()?;
-    Some(t.timestamp().as_millisecond())
+    match d.at(12, 0, 0, 0).to_zoned(jiff::tz::TimeZone::UTC) {
+        Ok(t) => Some(t.timestamp().as_millisecond()),
+        // 9999-12-31 (and the very first days of year -9999) lie beyond what jiff represents
+        Err(_) if d.year() >= 9999 => Some(CLAMP_MAX_MS),
+        Err(_) if d.year() <= -9999 => Some(CLAMP_MIN_MS),
+        Err(_) => None,
+    }
 }
 
 /// Native preview never hands image URIs to a loader (local files included).
@@ -226,7 +244,24 @@ mod time_tests {
         );
         assert_eq!(iso_millis(-1).unwrap(), "1969-12-31T23:59:59.999Z");
         assert_eq!(iso_millis(1_000).unwrap(), "1970-01-01T00:00:01.000Z");
-        assert!(iso_millis(i64::MAX).is_none());
+    }
+    #[test]
+    fn out_of_range_timestamps_are_clamped_not_rejected() {
+        let top = iso_millis(i64::MAX).unwrap();
+        assert!(top.starts_with("9999-12-30T22:00:00"), "{top}");
+        assert_eq!(iso_millis(i64::MAX), iso_millis(CLAMP_MAX_MS));
+        let bottom = iso_millis(i64::MIN).unwrap();
+        assert!(
+            bottom.starts_with("-009999-") || bottom.starts_with("-9999-"),
+            "{bottom}"
+        );
+        assert!(format_utc(i64::MAX, "%Y-%m-%d").is_some());
+        assert!(format_utc(i64::MIN, "%Y-%m-%d").is_some());
+        let end = date_noon_ms("9999-12-31").unwrap();
+        assert_eq!(end, CLAMP_MAX_MS);
+        assert!(date_noon_ms("9999-12-30").is_some());
+        assert_eq!(date_noon_ms("2023-11-14"), Some(1_699_963_200_000));
+        assert!(crate::exchange::iso(i64::MAX).is_ok());
     }
     #[test]
     fn rfc3339_parsing() {

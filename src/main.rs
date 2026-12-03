@@ -658,26 +658,47 @@ impl App {
                 if self.notes.is_empty() {
                     ui.label(tr("Aucune note", lang));
                 }
-                egui::ScrollArea::vertical().show_rows(ui, 32.0, self.notes.len(), |ui, range| {
-                    for i in range {
-                        let n = &self.notes[i];
-                        let id = n.id.clone();
-                        let prefix = if n.is_todo {
-                            if n.completed { "[x] " } else { "[ ] " }
-                        } else {
-                            ""
-                        };
-                        if ui
-                            .selectable_label(
-                                self.active.as_ref().is_some_and(|a| a.id == id),
-                                format!("{prefix}{}", n.title),
-                            )
-                            .clicked()
-                        {
-                            self.select(&id);
+                let searching = !self.query.trim().is_empty();
+                let row_height = if searching { 52.0 } else { 32.0 };
+                egui::ScrollArea::vertical().show_rows(
+                    ui,
+                    row_height,
+                    self.notes.len(),
+                    |ui, range| {
+                        for i in range {
+                            let n = &self.notes[i];
+                            let id = n.id.clone();
+                            let prefix = if n.is_todo {
+                                if n.completed { "[x] " } else { "[ ] " }
+                            } else {
+                                ""
+                            };
+                            let selected = self.active.as_ref().is_some_and(|a| a.id == id);
+                            let clicked = if !searching {
+                                ui.selectable_label(selected, format!("{prefix}{}", n.title))
+                                    .clicked()
+                            } else {
+                                // Search result: title and excerpt with the matches highlighted.
+                                let mut job = egui::text::LayoutJob::default();
+                                job.wrap.max_rows = 2;
+                                job.wrap.break_anywhere = true;
+                                // Literal fallback (query without searchable term): no markers.
+                                let title = if n.title_marked.is_empty() {
+                                    &n.title
+                                } else {
+                                    &n.title_marked
+                                };
+                                push_marked(&mut job, ui, prefix, title, false, self.dark);
+                                job.append("\n", 0.0, egui::TextFormat::default());
+                                push_marked(&mut job, ui, "", &n.snippet, true, self.dark);
+                                ui.selectable_label(selected, job).clicked()
+                            };
+                            if clicked {
+                                self.select(&id);
+                            }
                         }
-                    }
-                });
+                    },
+                );
             });
     }
     fn editor(&mut self, ui: &mut egui::Ui) {
@@ -1414,6 +1435,37 @@ fn glass_reflection(ui: &egui::Ui, dark: bool) {
             egui::Color32::from_white_alpha(if dark { 36 } else { 180 }),
         ),
     );
+}
+/// Appends text carrying FTS match markers to `job`; matches are emphasised.
+fn push_marked(
+    job: &mut egui::text::LayoutJob,
+    ui: &egui::Ui,
+    prefix: &str,
+    marked: &str,
+    small: bool,
+    dark: bool,
+) {
+    let font = egui::FontId::proportional(if small { 11.5 } else { 14.0 });
+    let base = if small {
+        ui.visuals().weak_text_color()
+    } else {
+        ui.visuals().text_color()
+    };
+    let hit = if dark {
+        egui::Color32::from_rgb(255, 214, 102)
+    } else {
+        egui::Color32::from_rgb(168, 84, 0)
+    };
+    if !prefix.is_empty() {
+        job.append(prefix, 0.0, egui::TextFormat::simple(font.clone(), base));
+    }
+    for (text, is_hit) in carnet_rust::search::split_marked(marked) {
+        let mut format = egui::TextFormat::simple(font.clone(), if is_hit { hit } else { base });
+        if is_hit {
+            format.underline = egui::Stroke::new(1.0, hit);
+        }
+        job.append(&text, 0.0, format);
+    }
 }
 fn glass_frame(dark: bool) -> egui::Frame {
     egui::Frame::new()
