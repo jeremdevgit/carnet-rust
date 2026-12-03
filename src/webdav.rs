@@ -95,7 +95,10 @@ impl Dav {
         let mut request = self
             .client
             .request(method, self.url(path)?)
-            .basic_auth(self.username.as_str(), Some(self.password.as_str()));
+            .basic_auth(self.username.as_str(), Some(self.password.as_str()))
+            .timeout(crate::sync::transfer_timeout(crate::sync::expected_bytes(
+                path, body,
+            )));
         if let Some(body) = body {
             request = request
                 .header("Content-Type", "application/octet-stream")

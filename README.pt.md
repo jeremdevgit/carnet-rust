@@ -30,7 +30,7 @@ O Carnet de notes é uma aplicação de cadernos nativa para Windows, com uma in
 ## Funções
 
 - **Cadernos** em árvore (mudar o nome, mover, eliminação segura), edição e pré-visualização Markdown, ligações internas, duplicação.
-- **Tarefas** com prazos, **etiquetas** (mudar o nome, fundir, remover), pesquisa de texto, listas paginadas.
+- **Tarefas** com prazos, **etiquetas** (mudar o nome, fundir, remover), pesquisa de texto completo (índice SQLite FTS5 encriptado, sem distinguir acentos, chinês/japonês, correspondências realçadas), listas paginadas.
 - **Gravação automática** a cada 800 ms, Ctrl+S / Ctrl+N, 100 versões por nota, reciclagem com recuperação.
 - **Pré-visualização de imagens** locais (PNG/JPEG); imagens remotas e ligações desconhecidas bloqueadas.
 - **Importar/exportar**: Markdown UTF-8 e JEX experimental (exportações não encriptadas, com aviso).

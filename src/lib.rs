@@ -8,8 +8,11 @@ pub mod exchange;
 pub mod i18n;
 mod management;
 pub mod media;
+pub mod search;
 pub mod store;
 pub mod sync;
+#[cfg(test)]
+mod sync_e2e;
 pub mod vault;
 mod webdav;
 

@@ -11,6 +11,9 @@ use std::{
 pub const MAX_BODY: usize = 4 * 1024 * 1024;
 pub const MAX_ATTACHMENT: u64 = 32 * 1024 * 1024;
 pub const MAX_RESULTS: usize = 500;
+/// Notes whose body is longer than this (in characters) get a plain excerpt instead of a
+/// highlighted FTS snippet: computing snippets over multi-megabyte matches is too slow.
+const MAX_SNIPPET_BODY: i64 = 256 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Notebook {
@@ -41,6 +44,10 @@ pub struct NoteSummary {
     pub is_todo: bool,
     pub completed: bool,
     pub updated: i64,
+    /// Title with match markers (see `search::split_marked`); empty outside a text search.
+    pub title_marked: String,
+    /// Excerpt of the body around the matches, same markers; empty outside a text search.
+    pub snippet: String,
 }
 #[derive(Clone, Debug)]
 pub struct Revision {
@@ -183,7 +190,6 @@ impl Store {
             id TEXT PRIMARY KEY, title TEXT NOT NULL, extension TEXT NOT NULL, mime TEXT NOT NULL,
             data BLOB NOT NULL, extra TEXT NOT NULL DEFAULT '{}');
           CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
-          CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(note_id UNINDEXED,title,body,tokenize='unicode61');
           CREATE TABLE IF NOT EXISTS drafts(note_id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,data TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS item_meta(id TEXT PRIMARY KEY,props TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS relation_ids(id TEXT PRIMARY KEY,note_id TEXT NOT NULL,tag_id TEXT NOT NULL);
@@ -192,6 +198,7 @@ impl Store {
           PRAGMA user_version=2;
           COMMIT;
         ")?;
+        crate::search::ensure_index(&conn)?;
         Ok(Self {
             conn,
             _lock: lock,
@@ -309,10 +316,7 @@ impl Store {
                 n.extra
             ],
         )?;
-        c.execute(
-            "INSERT INTO search VALUES(?1,?2,?3)",
-            params![n.id, n.title, n.body],
-        )?;
+        crate::search::index_note(c, &n.id, &n.title, &n.body)?;
         Ok(())
     }
     pub fn note(&self, id: &str) -> Result<Note> {
@@ -350,11 +354,7 @@ impl Store {
         }
         tx.execute("UPDATE notes SET notebook_id=?2,title=?3,body=?4,is_todo=?5,completed=?6,due=?7,updated=?8,deleted=?9,extra=?10,version=version+1 WHERE id=?1",
             params![n.id,n.notebook_id,n.title,n.body,n.is_todo,n.completed,n.due,updated,n.deleted,n.extra])?;
-        tx.execute("DELETE FROM search WHERE note_id=?1", [&n.id])?;
-        tx.execute(
-            "INSERT INTO search VALUES(?1,?2,?3)",
-            params![n.id, n.title, n.body],
-        )?;
+        crate::search::index_note(&tx, &n.id, &n.title, &n.body)?;
         tx.execute("DELETE FROM note_tags WHERE note_id=?1", [&n.id])?;
         for title in titles {
             tx.execute(
@@ -397,23 +397,42 @@ impl Store {
         if query.len() > 1024 {
             return Err(Error::Invalid("search too long"));
         }
-        // Literal substring fallback covers Chinese/Japanese without whitespace and punctuation.
-        // Bound parameters mean quotes, SQL fragments and wildcard characters remain data.
-        let mut s=self.conn.prepare("SELECT n.id,n.title,n.is_todo,n.completed,n.updated FROM notes n
-          WHERE deleted=?1 AND (?2 IS NULL OR notebook_id=?2)
-          AND (?3='' OR instr(lower(n.title),lower(?3))>0 OR instr(lower(n.body),lower(?3))>0)
-          AND (?4=0 OR is_todo=1) AND (?5 IS NULL OR EXISTS(
-            SELECT 1 FROM note_tags nt JOIN tags t ON t.id=nt.tag_id WHERE nt.note_id=n.id AND t.title=?5))
-          ORDER BY n.updated DESC,n.id LIMIT ?6 OFFSET ?7")?;
+        // Text search uses the FTS5 index (accent/case-insensitive, prefix matching, CJK per
+        // character, ranked by relevance). A query without any searchable term (only
+        // punctuation, e.g. "#") falls back to a literal substring match. Bound parameters mean
+        // quotes, SQL fragments, FTS operators and wildcards in the query remain data.
+        let query = query.trim();
+        let fts = crate::search::match_query(query);
+        let literal = if fts.is_none() { query } else { "" };
+        let sql = if fts.is_some() {
+            "SELECT n.id,n.title,n.is_todo,n.completed,n.updated,
+              highlight(search,1,char(57344),char(57345)),
+              CASE WHEN length(n.body)<=?8 THEN snippet(search,2,char(57344),char(57345),'…',14)
+                   ELSE substr(n.body,1,160) END
+             FROM search JOIN notes n ON n.id=search.note_id
+             WHERE search MATCH ?3 AND n.deleted=?1 AND (?2 IS NULL OR n.notebook_id=?2)
+              AND (?4=0 OR n.is_todo=1) AND (?5 IS NULL OR EXISTS(
+                SELECT 1 FROM note_tags nt JOIN tags t ON t.id=nt.tag_id WHERE nt.note_id=n.id AND t.title=?5))
+             ORDER BY rank,n.updated DESC,n.id LIMIT ?6 OFFSET ?7"
+        } else {
+            "SELECT n.id,n.title,n.is_todo,n.completed,n.updated,'','' FROM notes n
+              WHERE deleted=?1 AND (?2 IS NULL OR notebook_id=?2)
+              AND (?3='' OR instr(lower(n.title),lower(?3))>0 OR instr(lower(n.body),lower(?3))>0)
+              AND ?8>0 AND (?4=0 OR is_todo=1) AND (?5 IS NULL OR EXISTS(
+                SELECT 1 FROM note_tags nt JOIN tags t ON t.id=nt.tag_id WHERE nt.note_id=n.id AND t.title=?5))
+              ORDER BY n.updated DESC,n.id LIMIT ?6 OFFSET ?7"
+        };
+        let mut s = self.conn.prepare(sql)?;
         Ok(s.query_map(
             params![
                 trash,
                 notebook,
-                query,
+                fts.as_deref().unwrap_or(literal),
                 todo,
                 tag,
                 MAX_RESULTS as i64,
-                offset as i64
+                offset as i64,
+                MAX_SNIPPET_BODY
             ],
             |r| {
                 Ok(NoteSummary {
@@ -422,10 +441,16 @@ impl Store {
                     is_todo: r.get(2)?,
                     completed: r.get(3)?,
                     updated: r.get(4)?,
+                    title_marked: r.get(5)?,
+                    snippet: r.get(6)?,
                 })
             },
         )?
         .collect::<rusqlite::Result<_>>()?)
+    }
+    /// Rebuilds the full-text index from the notes (also done automatically when needed).
+    pub fn rebuild_search_index(&self) -> Result<()> {
+        Ok(crate::search::rebuild(&self.conn)?)
     }
     /// FTS query language is deliberate here; the desktop uses literal search above.
     pub fn full_text(&self, query: &str) -> Result<Vec<String>> {

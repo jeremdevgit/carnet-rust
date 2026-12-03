@@ -30,7 +30,7 @@ Carnet de notes ist eine native Notizbuch-App für Windows mit heller/dunkler Ob
 ## Funktionen
 
 - **Notizbücher** als Baum (umbenennen, verschieben, sicheres Löschen), Markdown-Bearbeitung mit Vorschau, interne Links, Duplizieren.
-- **Aufgaben** mit Fälligkeitsdatum, **Schlagwörter** (umbenennen, zusammenführen, entfernen), Textsuche, seitenweise Listen.
+- **Aufgaben** mit Fälligkeitsdatum, **Schlagwörter** (umbenennen, zusammenführen, entfernen), Volltextsuche (verschlüsselter SQLite-FTS5-Index, akzentunabhängig, Chinesisch/Japanisch, hervorgehobene Treffer), seitenweise Listen.
 - **Automatisches Speichern** alle 800 ms, Strg+S / Strg+N, 100 Versionen pro Notiz, Papierkorb mit Wiederherstellung.
 - Lokale **Bildvorschau** (PNG/JPEG); entfernte Bilder und unbekannte Link-Handler sind blockiert.
 - **Import/Export**: UTF-8-Markdown und experimentell JEX (Exporte unverschlüsselt, mit Warnung).

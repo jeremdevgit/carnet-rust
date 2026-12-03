@@ -30,7 +30,7 @@ Carnet de notes è un'app di taccuini nativa per Windows, con interfaccia chiara
 ## Funzioni
 
 - **Taccuini** ad albero (rinomina, sposta, eliminazione sicura), modifica e anteprima Markdown, link interni, duplicazione.
-- **Attività** con scadenze, **etichette** (rinomina, unisci, rimuovi), ricerca testuale, elenchi paginati.
+- **Attività** con scadenze, **etichette** (rinomina, unisci, rimuovi), ricerca full-text (indice SQLite FTS5 cifrato, insensibile agli accenti, cinese/giapponese, corrispondenze evidenziate), elenchi paginati.
 - **Salvataggio automatico** ogni 800 ms, Ctrl+S / Ctrl+N, 100 versioni per nota, cestino con recupero.
 - **Anteprime di immagini** locali (PNG/JPEG); immagini remote e gestori di link sconosciuti bloccati.
 - **Importazione/esportazione**: Markdown UTF-8 e JEX sperimentale (esportazioni non cifrate, con avviso).

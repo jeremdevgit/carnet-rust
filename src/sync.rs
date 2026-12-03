@@ -22,6 +22,21 @@ use std::{
 use zeroize::{Zeroize, Zeroizing};
 const MAX_TOTAL: usize = 256 * 1024 * 1024;
 const ABSENT: &str = "absent";
+/// Total time allowed for one HTTP exchange moving up to `bytes` bytes. A flat 15 s made
+/// attachments close to the 32 MiB limit impossible to sync on a slow link; small
+/// exchanges (listings, notes, locks) keep a short limit so a dead server is detected quickly.
+pub(crate) fn transfer_timeout(bytes: u64) -> Duration {
+    // Accept links down to 64 KiB/s (about 0.5 Mbit/s).
+    Duration::from_secs(15 + (bytes / (64 * 1024)).min(900))
+}
+/// Largest payload an exchange on `path` can carry (request body, or expected response).
+pub(crate) fn expected_bytes(path: &str, body: Option<&[u8]>) -> u64 {
+    match body {
+        Some(b) => b.len() as u64,
+        None if path.contains(".resource") => MAX_ATTACHMENT,
+        None => crate::store::MAX_BODY as u64 + 65536,
+    }
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Target {
     #[default]
@@ -532,7 +547,10 @@ impl Api {
             .map_err(|_| Error::Invalid("API path"))?;
         let method = reqwest::Method::from_bytes(method.as_bytes())
             .map_err(|_| Error::Invalid("HTTP method"))?;
-        let mut request = self.client.request(method, url);
+        let mut request = self
+            .client
+            .request(method, url)
+            .timeout(transfer_timeout(expected_bytes(path, body)));
         if !self.token.is_empty() {
             let mut h = reqwest::header::HeaderValue::from_str(self.token.as_str())
                 .map_err(|_| Error::Invalid("session header"))?;
@@ -1257,11 +1275,7 @@ fn apply_remote(
                 )?;
             }
             tx.execute("UPDATE notes SET notebook_id=?2,title=?3,body=?4,is_todo=?5,completed=?6,due=?7,created=?8,updated=?9,deleted=?10,version=version+1,extra=?11 WHERE id=?1",params![n.id,n.notebook_id,n.title,n.body,n.is_todo,n.completed,n.due,n.created,n.updated,n.deleted,n.extra])?;
-            tx.execute("DELETE FROM search WHERE note_id=?1", [&n.id])?;
-            tx.execute(
-                "INSERT INTO search VALUES(?1,?2,?3)",
-                params![n.id, n.title, n.body],
-            )?;
+            crate::search::index_note(&tx, &n.id, &n.title, &n.body)?;
         } else {
             Store::insert_note(&tx, &n)?;
         }
@@ -1393,8 +1407,15 @@ fn apply_remote(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    #[test]
+    fn transfer_timeout_scales_with_size_and_is_bounded() {
+        assert_eq!(transfer_timeout(0), Duration::from_secs(15));
+        // a maximal attachment must get minutes, not 15 s
+        assert!(transfer_timeout(MAX_ATTACHMENT) >= Duration::from_secs(300));
+        assert!(transfer_timeout(u64::MAX) <= Duration::from_secs(915));
+    }
     #[test]
     fn tls_and_origin_validation() {
         for url in [
@@ -1654,7 +1675,12 @@ mod tests {
             }
         ));
     }
-    fn roundtrip_scenario(server: String, target: Target, email: String, password: String) {
+    pub(crate) fn roundtrip_scenario(
+        server: String,
+        target: Target,
+        email: String,
+        password: String,
+    ) {
         let dir = tempfile::tempdir().unwrap();
         let vault_secret = id();
         let mut a = Store::open(&dir.path().join("a"), &vault_secret).unwrap();
