@@ -67,6 +67,8 @@ pub struct Attachment {
 }
 
 pub struct Store {
+    /// False when the full-text index could not be prepared: searches are then literal.
+    pub(crate) fts: bool,
     pub(crate) conn: Connection,
     // Released by RAII; OS-level lock prevents two writers losing drafts.
     _lock: Option<File>,
@@ -198,8 +200,16 @@ impl Store {
           PRAGMA user_version=2;
           COMMIT;
         ")?;
-        crate::search::ensure_index(&conn)?;
+        // A broken index must never lock the user out of the notes: log it and search literally.
+        let fts = match crate::search::ensure_index(&conn) {
+            Ok(()) => true,
+            Err(e) => {
+                eprintln!("full-text index unavailable, using literal search: {e}");
+                false
+            }
+        };
         Ok(Self {
+            fts,
             conn,
             _lock: lock,
             key: None,
@@ -316,7 +326,7 @@ impl Store {
                 n.extra
             ],
         )?;
-        crate::search::index_note(c, &n.id, &n.title, &n.body)?;
+        crate::search::index_note(c, &n.id, &n.title, &n.body);
         Ok(())
     }
     pub fn note(&self, id: &str) -> Result<Note> {
@@ -354,7 +364,7 @@ impl Store {
         }
         tx.execute("UPDATE notes SET notebook_id=?2,title=?3,body=?4,is_todo=?5,completed=?6,due=?7,updated=?8,deleted=?9,extra=?10,version=version+1 WHERE id=?1",
             params![n.id,n.notebook_id,n.title,n.body,n.is_todo,n.completed,n.due,updated,n.deleted,n.extra])?;
-        crate::search::index_note(&tx, &n.id, &n.title, &n.body)?;
+        crate::search::index_note(&tx, &n.id, &n.title, &n.body);
         tx.execute("DELETE FROM note_tags WHERE note_id=?1", [&n.id])?;
         for title in titles {
             tx.execute(
@@ -402,14 +412,14 @@ impl Store {
         // punctuation, e.g. "#") falls back to a literal substring match. Bound parameters mean
         // quotes, SQL fragments, FTS operators and wildcards in the query remain data.
         let query = query.trim();
-        let fts = crate::search::match_query(query);
+        let fts = crate::search::match_query(query).filter(|_| self.fts);
         let literal = if fts.is_none() { query } else { "" };
         let sql = if fts.is_some() {
             "SELECT n.id,n.title,n.is_todo,n.completed,n.updated,
               highlight(search,1,char(57344),char(57345)),
               CASE WHEN length(n.body)<=?8 THEN snippet(search,2,char(57344),char(57345),'…',14)
                    ELSE substr(n.body,1,160) END
-             FROM search JOIN notes n ON n.id=search.note_id
+             FROM search JOIN notes n ON n.rowid=search.rowid AND n.id=search.note_id
              WHERE search MATCH ?3 AND n.deleted=?1 AND (?2 IS NULL OR n.notebook_id=?2)
               AND (?4=0 OR n.is_todo=1) AND (?5 IS NULL OR EXISTS(
                 SELECT 1 FROM note_tags nt JOIN tags t ON t.id=nt.tag_id WHERE nt.note_id=n.id AND t.title=?5))
@@ -457,7 +467,10 @@ impl Store {
         if query.len() > 1024 {
             return Err(Error::Invalid("search too long"));
         }
-        let mut s=self.conn.prepare("SELECT search.note_id FROM search JOIN notes n ON n.id=search.note_id WHERE search MATCH ?1 AND n.deleted=0 ORDER BY rank LIMIT 500")?;
+        if !self.fts {
+            return Err(Error::Invalid("full-text index unavailable"));
+        }
+        let mut s=self.conn.prepare("SELECT search.note_id FROM search JOIN notes n ON n.rowid=search.rowid AND n.id=search.note_id WHERE search MATCH ?1 AND n.deleted=0 ORDER BY rank LIMIT 500")?;
         Ok(s.query_map([query], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?)
     }
@@ -636,7 +649,16 @@ impl Store {
         let conn = Connection::open(&path)?;
         crate::vault::key_connection(&conn, key.as_str())?;
         conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; PRAGMA secure_delete=ON;")?;
-        self.conn = Self::initialize(conn, None)?.conn;
+        let restored = Self::initialize(conn, None)?;
+        self.conn = restored.conn;
+        self.fts = restored.fts;
+        // rows copied by the export do not keep their rowids: never trust the restored index
+        if self.fts
+            && let Err(e) = crate::search::rebuild(&self.conn)
+        {
+            eprintln!("full-text index unavailable, using literal search: {e}");
+            self.fts = false;
+        }
         result?;
         Ok(())
     }

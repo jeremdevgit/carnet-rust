@@ -658,7 +658,7 @@ impl App {
                 if self.notes.is_empty() {
                     ui.label(tr("Aucune note", lang));
                 }
-                let searching = self.notes.iter().any(|n| !n.snippet.is_empty());
+                let searching = !self.query.trim().is_empty();
                 let row_height = if searching { 52.0 } else { 32.0 };
                 egui::ScrollArea::vertical().show_rows(
                     ui,
@@ -674,7 +674,7 @@ impl App {
                                 ""
                             };
                             let selected = self.active.as_ref().is_some_and(|a| a.id == id);
-                            let clicked = if n.snippet.is_empty() {
+                            let clicked = if !searching {
                                 ui.selectable_label(selected, format!("{prefix}{}", n.title))
                                     .clicked()
                             } else {
@@ -682,14 +682,13 @@ impl App {
                                 let mut job = egui::text::LayoutJob::default();
                                 job.wrap.max_rows = 2;
                                 job.wrap.break_anywhere = true;
-                                push_marked(
-                                    &mut job,
-                                    ui,
-                                    prefix,
-                                    &n.title_marked,
-                                    false,
-                                    self.dark,
-                                );
+                                // Literal fallback (query without searchable term): no markers.
+                                let title = if n.title_marked.is_empty() {
+                                    &n.title
+                                } else {
+                                    &n.title_marked
+                                };
+                                push_marked(&mut job, ui, prefix, title, false, self.dark);
                                 job.append("\n", 0.0, egui::TextFormat::default());
                                 push_marked(&mut job, ui, "", &n.snippet, true, self.dark);
                                 ui.selectable_label(selected, job).clicked()

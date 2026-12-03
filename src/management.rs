@@ -97,10 +97,11 @@ impl Store {
             [],
         )?;
         tx.execute(
-            "DELETE FROM search WHERE note_id IN (SELECT id FROM notes WHERE deleted=1)",
+            "DELETE FROM search WHERE rowid IN (SELECT rowid FROM notes WHERE deleted=1)",
             [],
         )?;
         let count = tx.execute("DELETE FROM notes WHERE deleted=1", [])?;
+        crate::search::mark_current(&tx)?;
         tx.commit()?;
         Ok(count)
     }

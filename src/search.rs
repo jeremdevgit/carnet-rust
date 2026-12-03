@@ -58,40 +58,73 @@ pub fn match_query(input: &str) -> Option<String> {
     }
     (!terms.is_empty()).then(|| terms.join(" "))
 }
-/// (Re)writes the index row of one note.
-pub(crate) fn index_note(
-    c: &Connection,
-    id: &str,
-    title: &str,
-    body: &str,
-) -> rusqlite::Result<()> {
-    c.execute("DELETE FROM search WHERE note_id=?1", [id])?;
-    c.execute(
-        "INSERT INTO search(note_id,title,body) VALUES(?1,?2,?3)",
-        params![id, segment(title), segment(body)],
-    )?;
-    Ok(())
+/// (Re)writes the index row of one note. The FTS row uses the rowid of the note, so replacing
+/// it is a primary-key operation: no scan of the (UNINDEXED) `note_id` column, whatever the size
+/// of the notebook. An indexing failure never blocks saving the note: the error is logged and
+/// the index is left marked as stale, so it is rebuilt at the next opening.
+pub(crate) fn index_note(c: &Connection, id: &str, title: &str, body: &str) {
+    let run = || -> rusqlite::Result<()> {
+        c.execute(
+            "INSERT OR REPLACE INTO search(rowid,note_id,title,body)
+             SELECT rowid,?1,?2,?3 FROM notes WHERE id=?1",
+            params![id, segment(title), segment(body)],
+        )?;
+        mark_current(c)
+    };
+    if let Err(e) = run() {
+        eprintln!("search index not updated (it will be rebuilt): {e}");
+    }
+}
+/// Records that the index reflects every change made so far to the notes. Must be called
+/// after any write that touched the index (including removals).
+pub(crate) fn mark_current(c: &Connection) -> rusqlite::Result<()> {
+    c.execute_batch(
+        "UPDATE settings SET value=(SELECT value FROM settings WHERE key='notes_gen') WHERE key='search_gen';",
+    )
 }
 const CREATE: &str = "CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(note_id UNINDEXED,title,body,tokenize='unicode61 remove_diacritics 2');";
+/// Every change of a note's text bumps `notes_gen`, whichever version of the application makes
+/// it (the triggers live in the database). The index records the value it is up to date with in
+/// `search_gen`: a difference means notes were changed without the index (older application
+/// version, restored backup) and the index is rebuilt.
+const TRIGGERS: &str = "
+ INSERT OR IGNORE INTO settings VALUES('notes_gen','0');
+ CREATE TRIGGER IF NOT EXISTS notes_gen_insert AFTER INSERT ON notes BEGIN
+   UPDATE settings SET value=CAST(value AS INTEGER)+1 WHERE key='notes_gen'; END;
+ CREATE TRIGGER IF NOT EXISTS notes_gen_update AFTER UPDATE OF title,body ON notes BEGIN
+   UPDATE settings SET value=CAST(value AS INTEGER)+1 WHERE key='notes_gen'; END;
+ CREATE TRIGGER IF NOT EXISTS notes_gen_delete AFTER DELETE ON notes BEGIN
+   UPDATE settings SET value=CAST(value AS INTEGER)+1 WHERE key='notes_gen'; END;";
+fn setting(c: &Connection, key: &str) -> Option<String> {
+    c.query_row("SELECT value FROM settings WHERE key=?1", [key], |r| {
+        r.get(0)
+    })
+    .ok()
+}
 /// Creates the table if needed and rebuilds it when it is missing, was built by an older
-/// indexer, or no longer matches the notes (e.g. written by an older application version
-/// or restored from an old backup). Cheap when everything is in order.
+/// indexer, or may no longer match the notes. Cheap (three lookups) when all is in order.
 pub(crate) fn ensure_index(c: &Connection) -> rusqlite::Result<()> {
-    let marker: Option<String> = c
-        .query_row(
-            "SELECT value FROM settings WHERE key='search_index_version'",
-            [],
-            |r| r.get(0),
-        )
-        .ok();
-    let notes: i64 = c.query_row("SELECT count(*) FROM notes", [], |r| r.get(0))?;
-    let rows: i64 = c
-        .query_row("SELECT count(*) FROM search", [], |r| r.get(0))
-        .unwrap_or(-1);
-    if marker.as_deref() == Some(INDEX_VERSION) && notes == rows {
+    #[cfg(test)]
+    if FORCE_FAILURE.with(|f| f.get()) {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    c.execute_batch(TRIGGERS)?;
+    let exists: bool = c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='search')",
+        [],
+        |r| r.get(0),
+    )?;
+    let current = setting(c, "search_gen").is_some()
+        && setting(c, "search_gen") == setting(c, "notes_gen")
+        && setting(c, "search_index_version").as_deref() == Some(INDEX_VERSION);
+    if exists && current {
         return Ok(());
     }
     rebuild(c)
+}
+#[cfg(test)]
+thread_local! {
+    pub(crate) static FORCE_FAILURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 /// Drops and recreates the whole index from the notes, in one transaction.
 pub(crate) fn rebuild(c: &Connection) -> rusqlite::Result<()> {
@@ -101,19 +134,24 @@ pub(crate) fn rebuild(c: &Connection) -> rusqlite::Result<()> {
         c.execute_batch(CREATE)?;
         // title weighs more than body in the ranking
         c.execute_batch("INSERT INTO search(search,rank) VALUES('rank','bm25(0.0,5.0,1.0)');")?;
-        let mut read = c.prepare("SELECT id,title,body FROM notes")?;
+        let mut insert =
+            c.prepare("INSERT INTO search(rowid,note_id,title,body) VALUES(?1,?2,?3,?4)")?;
+        let mut read = c.prepare("SELECT rowid,id,title,body FROM notes")?;
         let mut rows = read.query([])?;
         while let Some(r) = rows.next()? {
-            let (id, title, body): (String, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
-            c.execute(
-                "INSERT INTO search(note_id,title,body) VALUES(?1,?2,?3)",
-                params![id, segment(&title), segment(&body)],
-            )?;
+            let (rowid, id, title, body): (i64, String, String, String) =
+                (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
+            insert.execute(params![rowid, id, segment(&title), segment(&body)])?;
         }
+        c.execute_batch(TRIGGERS)?;
         c.execute(
             "INSERT INTO settings VALUES('search_index_version',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
             [INDEX_VERSION],
         )?;
+        c.execute_batch(
+            "INSERT INTO settings VALUES('search_gen','0') ON CONFLICT(key) DO NOTHING;",
+        )?;
+        mark_current(c)?;
         Ok(())
     };
     match run() {
@@ -408,7 +446,7 @@ mod tests {
             let s = Store::open(&profile, &pw).unwrap();
             assert_eq!(titles(&s, "本語"), ["日本語ノート"]);
             assert_eq!(titles(&s, "cafe"), ["日本語ノート"]);
-            // a note written without indexing (older app version) is detected by the row count
+            // a note written without indexing (older app version) is detected by the change counter
             s.conn.execute("INSERT INTO notes(id,notebook_id,title,body,created,updated) SELECT '0123456789abcdef0123456789abcdef',notebook_id,'Orphelin','sans index',1,1 FROM notes LIMIT 1", []).unwrap();
             assert!(titles(&s, "orphelin").is_empty());
         }
@@ -436,8 +474,7 @@ mod tests {
                 &id,
                 &format!("Note {i}"),
                 &format!("{filler} réf{i}"),
-            )
-            .unwrap();
+            );
         }
         s.conn.execute_batch("COMMIT").unwrap();
         // one note close to the 4 MiB limit, mixing scripts
@@ -472,6 +509,119 @@ mod tests {
                 .unwrap()
                 .len(),
             1
+        );
+    }
+    #[test]
+    fn indexing_does_not_scan_the_index() {
+        let mut s = Store::memory().unwrap();
+        let book = s.create_notebook("Perf", None).unwrap();
+        let t = std::time::Instant::now();
+        for i in 0..5_000 {
+            let mut n = s.create_note(&book, &format!("Note {i}"), false).unwrap();
+            n.body = format!("contenu {i}");
+            s.save(&mut n, "").unwrap();
+        }
+        // quadratic behaviour (full scan per note) takes minutes here; linear takes seconds
+        assert!(t.elapsed().as_secs() < 60, "{:?}", t.elapsed());
+        let (notes, rows, mismatched): (i64, i64, i64) = s
+            .conn
+            .query_row(
+                "SELECT (SELECT count(*) FROM notes),(SELECT count(*) FROM search),
+                 (SELECT count(*) FROM search s LEFT JOIN notes n ON n.rowid=s.rowid AND n.id=s.note_id WHERE n.id IS NULL)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!((notes, rows, mismatched), (5_000, 5_000, 0));
+        assert_eq!(titles(&s, "contenu 4999"), ["Note 4999"]);
+    }
+
+    #[test]
+    fn index_stays_consistent_through_edits_and_removals() {
+        let (mut s, _) = store_with(&[("A", "alpha"), ("B", "beta"), ("C", "gamma")]);
+        let list = s.list(None, "", false, false, None, 0).unwrap();
+        let a = list.iter().find(|n| n.title == "A").unwrap().id.clone();
+        for round in 0..3 {
+            let mut n = s.note(&a).unwrap();
+            n.body = format!("delta{round}");
+            s.save(&mut n, "").unwrap();
+        }
+        let rows: i64 = s
+            .conn
+            .query_row("SELECT count(*) FROM search", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 3, "saving must replace, not duplicate");
+        assert_eq!(titles(&s, "delta2"), ["A"]);
+        assert!(titles(&s, "alpha").is_empty());
+        // a freed rowid reused by a new note must not show the old text
+        let mut b = s
+            .note(&list.iter().find(|n| n.title == "B").unwrap().id)
+            .unwrap();
+        b.deleted = true;
+        s.save(&mut b, "").unwrap();
+        s.purge_trash().unwrap();
+        let book = s.notebooks().unwrap()[0].id.clone();
+        let mut d = s.create_note(&book, "D", false).unwrap();
+        d.body = "epsilon".into();
+        s.save(&mut d, "").unwrap();
+        assert!(titles(&s, "beta").is_empty());
+        assert_eq!(titles(&s, "epsilon"), ["D"]);
+    }
+
+    #[test]
+    fn broken_index_never_prevents_opening() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = dir.path().join("p");
+        let pw = crate::id();
+        {
+            let mut s = Store::open(&profile, &pw).unwrap();
+            let book = s.create_notebook("N", None).unwrap();
+            let mut n = s.create_note(&book, "Café", false).unwrap();
+            n.body = "texte".into();
+            s.save(&mut n, "").unwrap();
+        }
+        FORCE_FAILURE.with(|f| f.set(true));
+        let opened = Store::open(&profile, &pw);
+        FORCE_FAILURE.with(|f| f.set(false));
+        let mut s = opened.expect("the notebook must open without its index");
+        assert_eq!(titles(&s, "caf"), ["Café"]);
+        assert!(
+            titles(&s, "cafe").is_empty(),
+            "literal search is accent sensitive"
+        );
+        assert!(s.full_text("texte").is_err());
+        let book = s.notebooks().unwrap()[0].id.clone();
+        let mut n = s.create_note(&book, "Nouvelle", false).unwrap();
+        n.body = "écrite sans index".into();
+        s.save(&mut n, "").unwrap();
+        drop(s);
+        // next normal opening repairs the index, including the note written meanwhile
+        let s = Store::open(&profile, &pw).unwrap();
+        assert_eq!(titles(&s, "ecrite"), ["Nouvelle"]);
+        assert_eq!(titles(&s, "cafe"), ["Café"]);
+    }
+
+    #[test]
+    fn changes_made_behind_the_index_are_detected() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = dir.path().join("p");
+        let pw = crate::id();
+        {
+            let mut s = Store::open(&profile, &pw).unwrap();
+            let book = s.create_notebook("N", None).unwrap();
+            let mut n = s.create_note(&book, "Titre", false).unwrap();
+            n.body = "avant".into();
+            s.save(&mut n, "").unwrap();
+            // an older application version edits the note without touching the index
+            s.conn.execute("UPDATE notes SET body='apres'", []).unwrap();
+        }
+        let s = Store::open(&profile, &pw).unwrap();
+        assert_eq!(titles(&s, "apres"), ["Titre"]);
+        assert!(titles(&s, "avant").is_empty());
+        // nothing changed: no rebuild needed (marker equals counter)
+        assert_eq!(
+            setting(&s.conn, "search_gen"),
+            setting(&s.conn, "notes_gen")
         );
     }
     const MAX_PAGE: usize = crate::store::MAX_RESULTS;

@@ -1275,7 +1275,7 @@ fn apply_remote(
                 )?;
             }
             tx.execute("UPDATE notes SET notebook_id=?2,title=?3,body=?4,is_todo=?5,completed=?6,due=?7,created=?8,updated=?9,deleted=?10,version=version+1,extra=?11 WHERE id=?1",params![n.id,n.notebook_id,n.title,n.body,n.is_todo,n.completed,n.due,n.created,n.updated,n.deleted,n.extra])?;
-            crate::search::index_note(&tx, &n.id, &n.title, &n.body)?;
+            crate::search::index_note(&tx, &n.id, &n.title, &n.body);
         } else {
             Store::insert_note(&tx, &n)?;
         }
@@ -1341,10 +1341,15 @@ fn apply_remote(
                 tx.execute("DELETE FROM note_tags WHERE NOT EXISTS(SELECT 1 FROM relation_ids r WHERE r.note_id=note_tags.note_id AND r.tag_id=note_tags.tag_id)",[])?;
             }
             1 => {
-                for table in ["revisions", "drafts", "relation_ids", "search"] {
+                for table in ["revisions", "drafts", "relation_ids"] {
                     tx.execute(&format!("DELETE FROM {table} WHERE note_id=?1"), [id])?;
                 }
+                tx.execute(
+                    "DELETE FROM search WHERE rowid=(SELECT rowid FROM notes WHERE id=?1)",
+                    [id],
+                )?;
                 tx.execute("DELETE FROM notes WHERE id=?1", [id])?;
+                crate::search::mark_current(&tx)?;
             }
             2 => {
                 tx.execute("DELETE FROM notebooks WHERE id=?1", [id])?;
