@@ -1,6 +1,5 @@
 //! Own database only. Never opens or changes a Joplin profile.
 use crate::{Error, Result, id, now};
-use fs2::FileExt;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -87,6 +86,24 @@ fn note_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Note> {
 pub fn valid_id(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
+/// Most key/value pairs accepted in a metadata map (notes, resources, JEX items).
+pub const MAX_META_KEYS: usize = 1000;
+/// Largest serialized metadata kept for a resource received from a server or a JEX file.
+pub const MAX_RESOURCE_META: usize = 64 * 1024;
+/// Parses stored/received metadata (flat string map). Bounded in size and key count;
+/// nested values, arrays, numbers etc. are rejected by the target type and serde_json
+/// itself refuses nesting deeper than 128 levels, so hostile JSON cannot blow the stack.
+pub fn parse_metadata(s: &str) -> Result<std::collections::BTreeMap<String, String>> {
+    if s.len() > MAX_BODY {
+        return Err(Error::Invalid("metadata too large"));
+    }
+    let m: std::collections::BTreeMap<String, String> =
+        serde_json::from_str(s).map_err(|_| Error::Invalid("metadata"))?;
+    if m.len() > MAX_META_KEYS {
+        return Err(Error::Invalid("metadata has too many keys"));
+    }
+    Ok(m)
+}
 pub fn validate_note(n: &Note) -> Result<()> {
     if !valid_id(&n.id) || !valid_id(&n.notebook_id) {
         return Err(Error::Invalid("identifier"));
@@ -97,8 +114,7 @@ pub fn validate_note(n: &Note) -> Result<()> {
     if n.body.len() > MAX_BODY || n.body.contains('\0') || n.extra.len() > MAX_BODY {
         return Err(Error::Invalid("note is too large or contains NUL"));
     }
-    serde_json::from_str::<std::collections::BTreeMap<String, String>>(&n.extra)
-        .map_err(|_| Error::Invalid("note metadata"))?;
+    parse_metadata(&n.extra).map_err(|_| Error::Invalid("note metadata"))?;
     Ok(())
 }
 
@@ -111,7 +127,7 @@ impl Store {
             .read(true)
             .write(true)
             .open(dir.join("profile.lock"))?;
-        lock.try_lock_exclusive()?;
+        lock.try_lock().map_err(std::io::Error::from)?;
         let path = crate::vault::database_path(dir);
         match crate::vault::profile_state(dir)? {
             crate::vault::ProfileState::New => crate::vault::validate_new_password(password)?,
@@ -652,5 +668,37 @@ impl Store {
         let mut s = self.conn.prepare("SELECT * FROM notes ORDER BY id")?;
         Ok(s.query_map([], note_row)?
             .collect::<rusqlite::Result<_>>()?)
+    }
+}
+
+#[cfg(test)]
+mod metadata_tests {
+    use super::*;
+    #[test]
+    fn hostile_metadata_is_rejected_without_panic() {
+        assert!(parse_metadata("{}").unwrap().is_empty());
+        assert_eq!(parse_metadata(r#"{"a":"é漢"}"#).unwrap()["a"], "é漢");
+        for bad in [
+            "",
+            "[]",
+            "null",
+            r#"{"a":1}"#,
+            r#"{"a":{"b":"c"}}"#,
+            r#"{"a":"b""#,
+        ] {
+            assert!(parse_metadata(bad).is_err(), "{bad}");
+        }
+        // very deep nesting must fail cleanly (serde_json recursion limit), not overflow the stack
+        let deep = format!("{}{}", r#"{"a":"#.repeat(200_000), "}".repeat(200_000));
+        assert!(parse_metadata(&deep).is_err());
+        let deep_arr = format!("{}{}", "[".repeat(500_000), "]".repeat(500_000));
+        assert!(parse_metadata(&deep_arr).is_err());
+        // oversize and too many keys
+        let big = format!(r#"{{"a":"{}"}}"#, "x".repeat(MAX_BODY));
+        assert!(parse_metadata(&big).is_err());
+        let many: String = (0..=MAX_META_KEYS)
+            .map(|i| format!(r#""k{i}":"v","#))
+            .collect();
+        assert!(parse_metadata(&format!("{{{}\"z\":\"\"}}", many)).is_err());
     }
 }

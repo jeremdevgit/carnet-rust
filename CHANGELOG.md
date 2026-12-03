@@ -1,5 +1,11 @@
 # Changelog / Historique
 
+## Non publié / Unreleased
+
+Français : mises à jour des dépendances (eframe/egui 0.38, egui_commonmark 0.27, keyring 4 via keyring-core, base64 0.23, url 2.5.9 corrigeant RUSTSEC-2026-0592). `chrono` (non maintenu) est remplacé par `jiff` et `fs2` par le verrou de fichier de la bibliothèque standard ; les formats de dates (Joplin, ISO 8601) sont inchangés et couverts par des tests. Les clés déjà enregistrées dans le trousseau restent lisibles (mêmes noms de service et de compte). Les métadonnées JSON reçues d'un serveur ou d'un fichier JEX sont désormais bornées (taille, nombre de clés).
+
+English: dependency updates (eframe/egui 0.38, egui_commonmark 0.27, keyring 4 through keyring-core, base64 0.23, url 2.5.9 fixing RUSTSEC-2026-0592). Unmaintained `chrono` is replaced by `jiff` and `fs2` by the standard library file lock; date formats (Joplin, ISO 8601) are unchanged and covered by tests. Keys already stored in the OS credential store stay readable (same service and account names). JSON metadata received from a server or a JEX file is now bounded (size, key count).
+
 ## 0.5.0 — 2026-11-11 (development / développement)
 
 Français : **chiffrement de bout en bout (E2EE) compatible Joplin.** Avec le mot de passe maître, Carnet lit et écrit les cibles Nextcloud/WebDAV et Joplin Server chiffrées : clés maîtresses KeyV1 (AES-256-GCM, PBKDF2-SHA512 220 000 itérations) et SJCL4, notes en StringV1 et pièces jointes en FileV1, lecture des anciens formats SJCL AES-CCM ; OCB2, obsolète, est refusé. Une cible vide peut être créée chiffrée. Vérifié dans les deux sens avec le client officiel Joplin CLI 3.7.1 (notes de plus de 64 Ko, caractères internationaux, étiquettes, pièces jointes, mauvais mot de passe refusé). Les notes HTML de Joplin sont désormais conservées, synchronisées et affichées en aperçu texte sûr. Les éléments des carnets partagés via Joplin Server ne bloquent plus la synchronisation et gardent leur partage. Distribution par **installateur Windows** (par utilisateur, désinstallation propre qui conserve les données) à la place du ZIP. Correctif : les pièces jointes ajoutées dans Carnet ont désormais une date de création.

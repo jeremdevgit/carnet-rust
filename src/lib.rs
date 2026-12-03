@@ -40,7 +40,36 @@ pub fn id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
 pub fn now() -> i64 {
-    chrono::Utc::now().timestamp_millis()
+    jiff::Timestamp::now().as_millisecond()
+}
+/// Millisecond timestamp -> `2024-01-31T12:00:00.123Z` (Joplin / ISO 8601, always 3 decimals, UTC).
+pub(crate) fn iso_millis(ms: i64) -> Option<String> {
+    let t = jiff::Timestamp::from_millisecond(ms).ok()?;
+    Some(t.strftime("%Y-%m-%dT%H:%M:%S.%3fZ").to_string())
+}
+/// Millisecond timestamp -> UTC text with an arbitrary strftime format.
+pub fn format_utc(ms: i64, fmt: &str) -> Option<String> {
+    let t = jiff::Timestamp::from_millisecond(ms).ok()?;
+    Some(t.strftime(fmt).to_string())
+}
+/// RFC 3339 (any offset) -> milliseconds since the epoch.
+pub(crate) fn parse_rfc3339_ms(s: &str) -> Option<i64> {
+    s.parse::<jiff::Timestamp>()
+        .ok()
+        .map(|t| t.as_millisecond())
+}
+/// RFC 2822 / HTTP date -> milliseconds since the epoch.
+pub(crate) fn parse_rfc2822_ms(s: &str) -> Option<i64> {
+    jiff::fmt::rfc2822::DateTimeParser::new()
+        .parse_timestamp(s)
+        .ok()
+        .map(|t| t.as_millisecond())
+}
+/// `YYYY-MM-DD` -> milliseconds at 12:00 UTC of that day.
+pub fn date_noon_ms(s: &str) -> Option<i64> {
+    let d = jiff::civil::Date::strptime("%Y-%m-%d", s).ok()?;
+    let t = d.at(12, 0, 0, 0).to_zoned(jiff::tz::TimeZone::UTC).ok()?;
+    Some(t.timestamp().as_millisecond())
 }
 
 /// Native preview never hands image URIs to a loader (local files included).
@@ -181,5 +210,70 @@ mod html_tests {
             "Titre\nUn & deux <b> é漢\n• a\n• b\nfin"
         );
         assert_eq!(html_to_text("<style>p{}</style>x &bogus; y"), "x &bogus; y");
+    }
+}
+
+#[cfg(test)]
+mod time_tests {
+    use super::*;
+    // Formats written to / read from Joplin sync and ISO 8601 exports must never change.
+    #[test]
+    fn iso_millis_is_joplin_format() {
+        assert_eq!(iso_millis(0).unwrap(), "1970-01-01T00:00:00.000Z");
+        assert_eq!(
+            iso_millis(1_700_000_000_123).unwrap(),
+            "2023-11-14T22:13:20.123Z"
+        );
+        assert_eq!(iso_millis(-1).unwrap(), "1969-12-31T23:59:59.999Z");
+        assert_eq!(iso_millis(1_000).unwrap(), "1970-01-01T00:00:01.000Z");
+        assert!(iso_millis(i64::MAX).is_none());
+    }
+    #[test]
+    fn rfc3339_parsing() {
+        assert_eq!(
+            parse_rfc3339_ms("2023-11-14T22:13:20.123Z"),
+            Some(1_700_000_000_123)
+        );
+        assert_eq!(
+            parse_rfc3339_ms("2023-11-14T23:13:20.123+01:00"),
+            Some(1_700_000_000_123)
+        );
+        assert_eq!(
+            parse_rfc3339_ms("2023-11-14T22:13:20Z"),
+            Some(1_700_000_000_000)
+        );
+        assert_eq!(
+            parse_rfc3339_ms("2023-11-14T22:13:20.123456789Z"),
+            Some(1_700_000_000_123)
+        );
+        assert_eq!(parse_rfc3339_ms("garbage"), None);
+        assert_eq!(parse_rfc3339_ms(""), None);
+        let ms = 1_234_567_890_987;
+        assert_eq!(parse_rfc3339_ms(&iso_millis(ms).unwrap()), Some(ms));
+    }
+    #[test]
+    fn http_dates() {
+        assert_eq!(
+            parse_rfc2822_ms("Tue, 14 Nov 2023 22:13:20 GMT"),
+            Some(1_700_000_000_000)
+        );
+        assert_eq!(
+            parse_rfc2822_ms("Tue, 14 Nov 2023 23:13:20 +0100"),
+            Some(1_700_000_000_000)
+        );
+        assert_eq!(parse_rfc2822_ms("nope"), None);
+    }
+    #[test]
+    fn due_dates() {
+        let ms = date_noon_ms("2024-02-29").unwrap();
+        assert_eq!(ms, 1_709_208_000_000);
+        assert_eq!(format_utc(ms, "%Y-%m-%d").unwrap(), "2024-02-29");
+        assert_eq!(
+            format_utc(ms, "%Y-%m-%d %H:%M").unwrap(),
+            "2024-02-29 12:00"
+        );
+        assert!(date_noon_ms("2023-02-29").is_none());
+        assert!(date_noon_ms("29/02/2024").is_none());
+        assert!(date_noon_ms("").is_none());
     }
 }

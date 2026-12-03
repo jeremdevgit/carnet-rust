@@ -19,14 +19,42 @@ trait Secrets {
     fn delete(&self, id: &str) -> Result<()>;
 }
 struct Native;
+/// keyring 4 no longer picks a store by itself: install the native one once.
+/// Naming matches keyring 3 (macOS legacy keychain service/account, Windows
+/// target `account.service`), so keys saved by older versions remain readable.
+fn init_store() -> Result<()> {
+    static INIT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let ok = *INIT.get_or_init(|| {
+        #[cfg(target_os = "macos")]
+        let store = apple_native_keyring_store::keychain::Store::new();
+        #[cfg(target_os = "windows")]
+        let store = windows_native_keyring_store::Store::new();
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        return match store {
+            Ok(s) => {
+                keyring_core::set_default_store(s);
+                true
+            }
+            Err(_) => false,
+        };
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        false
+    });
+    if ok {
+        Ok(())
+    } else {
+        Err(Error::Invalid("OS credential store unavailable"))
+    }
+}
 impl Secrets for Native {
     fn get(&self, id: &str) -> Result<Option<Zeroizing<String>>> {
         supported()?;
-        let entry = keyring::Entry::new(SERVICE, id)
+        init_store()?;
+        let entry = keyring_core::Entry::new(SERVICE, id)
             .map_err(|_| Error::Invalid("OS credential store unavailable"))?;
         match entry.get_password() {
             Ok(value) => Ok(Some(Zeroizing::new(value))),
-            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(keyring_core::Error::NoEntry) => Ok(None),
             Err(_) => Err(Error::Invalid(
                 "OS credential store is locked or unavailable",
             )),
@@ -34,14 +62,16 @@ impl Secrets for Native {
     }
     fn set(&self, id: &str, key: &str) -> Result<()> {
         supported()?;
-        keyring::Entry::new(SERVICE, id)
+        init_store()?;
+        keyring_core::Entry::new(SERVICE, id)
             .and_then(|e| e.set_password(key))
             .map_err(|_| Error::Invalid("could not save key in OS credential store"))
     }
     fn delete(&self, id: &str) -> Result<()> {
         supported()?;
-        match keyring::Entry::new(SERVICE, id).and_then(|e| e.delete_credential()) {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        init_store()?;
+        match keyring_core::Entry::new(SERVICE, id).and_then(|e| e.delete_credential()) {
+            Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
             Err(_) => Err(Error::Invalid("could not remove OS vault key")),
         }
     }
