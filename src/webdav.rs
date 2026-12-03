@@ -209,15 +209,14 @@ impl Dav {
             .get(reqwest::header::LAST_MODIFIED)
             .and_then(|v| v.to_str().ok())
             .ok_or(Error::Invalid("WebDAV lock has no Last-Modified header"))?;
-        let modified = chrono::DateTime::parse_from_rfc2822(modified)
-            .map_err(|_| Error::Invalid("WebDAV lock modification time"))?
-            .timestamp_millis();
+        let modified = crate::parse_rfc2822_ms(modified)
+            .ok_or(Error::Invalid("WebDAV lock modification time"))?;
         let current = response
             .headers()
             .get(reqwest::header::DATE)
             .and_then(|v| v.to_str().ok())
-            .and_then(|v| chrono::DateTime::parse_from_rfc2822(v).ok())
-            .map_or_else(now, |v| v.timestamp_millis());
+            .and_then(crate::parse_rfc2822_ms)
+            .unwrap_or_else(now);
         Ok(current.saturating_sub(modified))
     }
     fn check_other_locks(&self) -> Result<()> {

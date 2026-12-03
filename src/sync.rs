@@ -273,7 +273,7 @@ fn snapshot(store: &Store) -> Result<BTreeMap<String, Record>> {
     }
     for n in store.all_notes()? {
         let mut p: BTreeMap<String, String> =
-            serde_json::from_str(&n.extra).map_err(|_| Error::Invalid("note metadata"))?;
+            crate::store::parse_metadata(&n.extra).map_err(|_| Error::Invalid("note metadata"))?;
         let markup = match p.get("markup_language").map(String::as_str) {
             Some("2") => "2",
             _ => "1",
@@ -328,8 +328,8 @@ fn snapshot(store: &Store) -> Result<BTreeMap<String, Record>> {
         let mime: String = r.get(3)?;
         let data: Vec<u8> = r.get(4)?;
         let extra: String = r.get(5)?;
-        let mut p: BTreeMap<String, String> =
-            serde_json::from_str(&extra).map_err(|_| Error::Invalid("resource metadata"))?;
+        let mut p: BTreeMap<String, String> = crate::store::parse_metadata(&extra)
+            .map_err(|_| Error::Invalid("resource metadata"))?;
         p.entry("created_time".into()).or_insert(exchange::iso(0)?);
         p.entry("updated_time".into()).or_insert(exchange::iso(0)?);
         p.extend(BTreeMap::from([
@@ -1293,7 +1293,12 @@ fn apply_remote(
         if data.len() as u64 > MAX_ATTACHMENT {
             return Err(Error::Invalid("remote attachment too large"));
         }
-        tx.execute("INSERT INTO resources VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(id) DO UPDATE SET title=excluded.title,extension=excluded.extension,mime=excluded.mime,data=excluded.data,extra=excluded.extra",params![id,item.title,ext,item.get("mime"),data.as_slice(),serde_json::to_string(&item.props).map_err(|_|Error::Invalid("resource metadata"))?])?;
+        let meta =
+            serde_json::to_string(&item.props).map_err(|_| Error::Invalid("resource metadata"))?;
+        if meta.len() > crate::store::MAX_RESOURCE_META {
+            return Err(Error::Invalid("resource metadata too large"));
+        }
+        tx.execute("INSERT INTO resources VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(id) DO UPDATE SET title=excluded.title,extension=excluded.extension,mime=excluded.mime,data=excluded.data,extra=excluded.extra",params![id,item.title,ext,item.get("mime"),data.as_slice(),meta])?;
     }
     for item in changed.iter().filter(|i| i.get("type_") == "6") {
         if !valid_id(item.get("note_id")) || !valid_id(item.get("tag_id")) {

@@ -192,12 +192,9 @@ impl App {
         let due = if self.due.trim().is_empty() {
             0
         } else {
-            match chrono::NaiveDate::parse_from_str(&self.due, "%Y-%m-%d") {
-                Ok(d) => d
-                    .and_hms_opt(12, 0, 0)
-                    .map(|d| d.and_utc().timestamp_millis())
-                    .unwrap_or(0),
-                Err(_) => {
+            match carnet_rust::date_noon_ms(&self.due) {
+                Some(ms) => ms,
+                None => {
                     self.fail(tr("Échéance invalide", self.lang).to_string());
                     return false;
                 }
@@ -232,9 +229,7 @@ impl App {
                 self.due = if n.due == 0 {
                     String::new()
                 } else {
-                    chrono::DateTime::from_timestamp_millis(n.due)
-                        .map(|d| d.format("%Y-%m-%d").to_string())
-                        .unwrap_or_default()
+                    carnet_rust::format_utc(n.due, "%Y-%m-%d").unwrap_or_default()
                 };
                 self.active = Some(n);
                 match self.store.recovery_draft(id) {
@@ -1087,10 +1082,7 @@ impl App {
                                         for r in revs {
                                             ui.horizontal(|ui| {
                                                 ui.label(
-                                                    chrono::DateTime::from_timestamp_millis(r.at)
-                                                        .map(|d| {
-                                                            d.format("%Y-%m-%d %H:%M").to_string()
-                                                        })
+                                                    carnet_rust::format_utc(r.at, "%Y-%m-%d %H:%M")
                                                         .unwrap_or_default(),
                                                 );
                                                 ui.label(&r.title);

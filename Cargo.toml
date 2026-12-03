@@ -20,23 +20,22 @@ zeroize = "1.8"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls-no-provider"] }
 sha2 = "0.11"
 quick-xml = "0.42"
-keyring = { version = "3.6.3", default-features = false, features = ["apple-native", "windows-native"] }
+keyring-core = "1"
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
 uuid = { version = "1", features = ["v4"] }
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+jiff = { version = "0.2", default-features = false, features = ["std"] }
 directories = "6"
-fs2 = "0.4"
 tar = "0.4.46"
 pulldown-cmark = "0.13"
 tempfile = "3"
-eframe = { version = "0.37", optional = true, default-features = false, features = ["glow", "default_fonts", "x11", "wayland", "accesskit", "clipboard"] }
+eframe = { version = "0.38", optional = true, default-features = false, features = ["glow", "default_fonts", "x11", "wayland", "accesskit", "clipboard"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
-egui_extras = { version = "0.37", optional = true, default-features = false, features = ["image"] }
-egui_commonmark = { version = "0.26", optional = true, default-features = false }
+egui_extras = { version = "0.38", optional = true, default-features = false, features = ["image"] }
+egui_commonmark = { version = "0.27", optional = true, default-features = false }
 rfd = { version = "0.18", optional = true }
 sys-locale = { version = "0.3", optional = true }
 aes-gcm = "0.11"
-base64 = "0.22"
+base64 = "0.23"
 ccm = "0.6"
 aes = "0.9"
 hex = "0.4"
@@ -44,10 +43,14 @@ pbkdf2 = { version = "0.13", features = ["hmac"] }
 getrandom = "0.3"
 
 [target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store = "1"
 window-vibrancy = { version = "0.8", optional = true }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1", default-features = false, features = ["keychain"] }
+
 [dev-dependencies]
-egui_kittest = { version = "0.37", features = ["snapshot", "wgpu"] }
+egui_kittest = { version = "0.38", features = ["snapshot", "wgpu"] }
 
 [build-dependencies]
 winresource = "0.1.34"

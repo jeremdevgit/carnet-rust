@@ -87,9 +87,7 @@ impl Item {
         if let Ok(n) = s.parse::<i64>() {
             return Ok(n);
         }
-        chrono::DateTime::parse_from_rfc3339(s)
-            .map(|d| d.timestamp_millis())
-            .map_err(|_| Error::Invalid("timestamp"))
+        crate::parse_rfc3339_ms(s).ok_or(Error::Invalid("timestamp"))
     }
 }
 pub(crate) fn parse_item(text: &str) -> Result<Item> {
@@ -114,6 +112,7 @@ pub(crate) fn parse_item_raw(text: &str) -> Result<Item> {
         let (k, v) = line.split_once(':').ok_or(Error::Invalid("JEX property"))?;
         if k.is_empty()
             || !k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            || map.len() >= crate::store::MAX_META_KEYS
             || map.insert(k.into(), v.trim().into()).is_some()
         {
             return Err(Error::Invalid("JEX property name or duplicate"));
@@ -292,6 +291,10 @@ pub fn import_jex(store: &mut Store, path: &Path, fallback_title: &str) -> Resul
             .get(&path)
             .ok_or(Error::Invalid("missing resource payload"))?;
         resource_paths.insert(path);
+        let meta = serde_json::to_string(&item.props).map_err(|_| Error::Invalid("metadata"))?;
+        if meta.len() > crate::store::MAX_RESOURCE_META {
+            return Err(Error::Invalid("resource metadata too large"));
+        }
         tx.execute(
             "INSERT INTO resources VALUES(?1,?2,?3,?4,?5,?6)",
             params![
@@ -300,7 +303,7 @@ pub fn import_jex(store: &mut Store, path: &Path, fallback_title: &str) -> Resul
                 ext,
                 item.get("mime"),
                 data,
-                serde_json::to_string(&item.props).map_err(|_| Error::Invalid("metadata"))?
+                meta
             ],
         )?;
     }
@@ -346,12 +349,10 @@ pub fn import_jex(store: &mut Store, path: &Path, fallback_title: &str) -> Resul
 }
 
 pub(crate) fn iso(ms: i64) -> Result<String> {
-    chrono::DateTime::from_timestamp_millis(ms)
-        .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
-        .ok_or(Error::Invalid("timestamp out of range"))
+    crate::iso_millis(ms).ok_or(Error::Invalid("timestamp out of range"))
 }
 fn metadata(extra: &str) -> Result<BTreeMap<String, String>> {
-    serde_json::from_str(extra).map_err(|_| Error::Invalid("stored metadata"))
+    crate::store::parse_metadata(extra).map_err(|_| Error::Invalid("stored metadata"))
 }
 pub(crate) fn serialize(
     title: &str,
