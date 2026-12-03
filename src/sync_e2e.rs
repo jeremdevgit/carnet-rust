@@ -115,7 +115,7 @@ impl TestDav {
             automatic: false,
             server: self.url.clone(),
             email: "tester".into(),
-            password: "secret".into(),
+            password: id(),
             client_id: id(),
             e2ee_password: String::new(),
         }
@@ -161,12 +161,7 @@ impl Client {
 #[test]
 fn full_scenario_against_local_webdav_server() {
     let dav = TestDav::start();
-    sync::tests::roundtrip_scenario(
-        dav.url.clone(),
-        Target::WebDav,
-        "tester".into(),
-        "secret".into(),
-    );
+    sync::tests::roundtrip_scenario(dav.url.clone(), Target::WebDav, "tester".into(), id());
 }
 
 fn new_note(c: &mut Client, book: &str, title: &str, body: &str) -> crate::store::Note {
@@ -437,7 +432,7 @@ fn corrupted_or_hostile_remote_items_are_rejected_without_touching_local_data() 
     ] {
         let r = http
             .put(format!("{}{bad_id}.md", dav.url))
-            .basic_auth("tester", Some("secret"))
+            .basic_auth("tester", Some(id()))
             .body(payload.to_vec())
             .send()
             .unwrap();
@@ -446,7 +441,7 @@ fn corrupted_or_hostile_remote_items_are_rejected_without_touching_local_data() 
         assert_eq!(b.store.note(&n.id).unwrap().body, "données locales");
         let _ = http
             .delete(format!("{}{bad_id}.md", dav.url))
-            .basic_auth("tester", Some("secret"))
+            .basic_auth("tester", Some(id()))
             .send()
             .unwrap();
     }
