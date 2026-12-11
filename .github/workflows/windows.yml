@@ -87,7 +87,7 @@ jobs:
           $version = $env:RELEASE_TAG -replace '^v', ''
           $setup = Get-ChildItem dist -Filter "CarnetDeNotes-$version-Windows-x64-Setup.exe" | Select-Object -First 1
           if (-not $setup) { throw "dist/CarnetDeNotes-$version-Windows-x64-Setup.exe not found: the installer version must match the tag $env:RELEASE_TAG." }
-          npx --yes @tauri-apps/cli@2 signer sign --app-version $version $setup.FullName
+          npx --yes @tauri-apps/cli@2.13.0 signer sign --app-version $version $setup.FullName
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$($setup.FullName).sig")) { throw 'Signing failed.' }
       - name: Add the files to the release
         shell: pwsh

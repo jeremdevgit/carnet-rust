@@ -82,6 +82,7 @@ struct App {
     update_schedule: carnet_rust::update::Schedule,
     update_auto: bool,
     install_attempted: bool,
+    failed_update: Option<semver::Version>,
 }
 impl App {
     fn from_store(store: Store, ctx: &egui::Context) -> Result<Self> {
@@ -168,6 +169,7 @@ impl App {
             update_schedule: carnet_rust::update::Schedule::new(Instant::now()),
             update_auto,
             install_attempted: false,
+            failed_update: carnet_rust::update::failed_update(),
         };
         app.refresh()?;
         if let Some(id) = app.store.first_draft_id()? {

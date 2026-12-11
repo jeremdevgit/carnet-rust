@@ -22,6 +22,16 @@ pub fn tr(key: &str, lang: usize) -> &str {
 }
 pub const TEXTS: &[[&str; 8]] = &[
     [
+        "La mise à jour vers la version {v} n'a pas abouti. Vous utilisez toujours la version précédente.",
+        "The update to version {v} did not complete. You are still using the previous version.",
+        "La actualización a la versión {v} no se completó. Sigues usando la versión anterior.",
+        "Das Update auf Version {v} wurde nicht abgeschlossen. Sie verwenden weiterhin die vorherige Version.",
+        "L'aggiornamento alla versione {v} non è stato completato. Stai ancora usando la versione precedente.",
+        "A atualização para a versão {v} não foi concluída. Você ainda está usando a versão anterior.",
+        "更新到版本 {v} 未完成，您仍在使用之前的版本。",
+        "バージョン {v} への更新は完了しませんでした。以前のバージョンを引き続き使用しています。",
+    ],
+    [
         "Version {v} disponible",
         "Version {v} available",
         "Versión {v} disponible",

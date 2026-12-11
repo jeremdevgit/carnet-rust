@@ -37,6 +37,25 @@ impl App {
     /// Bandeau « Version X disponible » + nouveautés + Installer / Plus tard.
     pub(super) fn update_banner(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang;
+        if let Some(v) = self.failed_update.clone() {
+            egui::Panel::top("update_failed")
+                .frame(super::glass_frame(self.dark).inner_margin(10))
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.colored_label(
+                            egui::Color32::from_rgb(235, 170, 80),
+                            tr(
+                                "La mise à jour vers la version {v} n'a pas abouti. Vous utilisez toujours la version précédente.",
+                                lang,
+                            )
+                            .replace("{v}", &v.to_string()),
+                        );
+                        if ui.button("OK").clicked() {
+                            self.failed_update = None;
+                        }
+                    });
+                });
+        }
         let status = self.updater.status();
         let progress = match &status {
             Status::Downloading { done, total } => Some(
@@ -79,7 +98,7 @@ impl App {
                         // le brouillon est enregistré avant que l'installateur ferme l'application
                         if ui.button(tr("Installer", lang)).clicked() && self.save_draft() {
                             self.install_attempted = true;
-                            self.updater.install();
+                            let _ = self.updater.install();
                         }
                     } else {
                         ui.hyperlink_to(tr("Voir la version sur GitHub", lang), &offer.page);

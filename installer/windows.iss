@@ -62,11 +62,24 @@ Name: "{autodesktop}\Carnet de notes"; Filename: "{app}\CarnetDeNotes.exe"; Work
 
 [Run]
 Filename: "{app}\CarnetDeNotes.exe"; Description: "{cm:LaunchProgram,Carnet de notes}"; Flags: nowait postinstall skipifsilent
-; Automatic update: the app starts the installer with /VERYSILENT ... /RELAUNCH=1 and is restarted here.
-Filename: "{app}\CarnetDeNotes.exe"; Flags: nowait runasoriginaluser; Check: RelaunchRequested
 
 [Code]
 function RelaunchRequested: Boolean;
 begin
   Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;
+
+{ Automatic update: restart the app when setup ends, even if the installation failed
+  (the previous version is relaunched and reports the failure on its next start). }
+procedure DeinitializeSetup;
+var
+  ResultCode: Integer;
+  Exe: String;
+begin
+  if RelaunchRequested then
+  begin
+    Exe := ExpandConstant('{app}\CarnetDeNotes.exe');
+    if FileExists(Exe) then
+      ExecAsOriginalUser(Exe, '', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ResultCode);
+  end;
 end;

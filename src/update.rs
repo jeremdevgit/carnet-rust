@@ -477,6 +477,16 @@ struct Inner {
     manual: bool,
 }
 
+/// Résultat d'une demande d'installation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum InstallStart {
+    Started,
+    /// Rien à installer (pas de mise à jour automatique pour cette offre).
+    NoOffer,
+    /// Une recherche ou une installation est déjà en cours.
+    Busy,
+}
+
 #[derive(Clone)]
 pub struct Updater {
     inner: Arc<Mutex<Inner>>,
@@ -563,17 +573,17 @@ impl Updater {
         });
     }
 
-    /// « Installer » : télécharge, vérifie, remplace.
-    pub fn install(&self) {
+    /// « Installer » : démarre, ou dit clairement pourquoi rien ne démarre.
+    pub fn install(&self) -> InstallStart {
+        if self.busy() {
+            return InstallStart::Busy;
+        }
         let Some(offer) = self.visible_offer() else {
-            return;
+            return InstallStart::NoOffer;
         };
         let Some((file, sig)) = offer.files.clone() else {
-            return;
+            return InstallStart::NoOffer;
         };
-        if self.busy() {
-            return;
-        }
         self.set(Status::Downloading {
             done: 0,
             total: file.size,
@@ -586,6 +596,7 @@ impl Updater {
                 Err(e) => Status::Failed(e.to_string()),
             });
         });
+        InstallStart::Started
     }
 }
 
@@ -709,6 +720,7 @@ fn install_offer(
         let data = std::fs::read(&target).map_err(io_err)?;
         verify_signature(PUBLIC_KEY_B64, &sig_bytes, &data, &file.name, version)?;
         report(Status::Installing);
+        write_marker(version);
         std::process::Command::new(&target)
             .args(INSTALLER_ARGS)
             .spawn()
@@ -717,8 +729,50 @@ fn install_offer(
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&target);
+        clear_marker();
     }
     result
+}
+
+// ── échec d'une installation silencieuse ─────────────────────────────────
+
+/// Interprète le contenu de la marque posée avant l'installateur : si la
+/// version visée n'est pas celle qui tourne, l'installation a échoué.
+pub fn marker_outcome(content: &str, current: &Version) -> Option<Version> {
+    parse_tag(content.trim()).filter(|target| target > current)
+}
+
+fn write_marker(version: &Version) {
+    if let Some(path) = marker_path() {
+        let _ = std::fs::write(path, version.to_string());
+    }
+}
+
+fn clear_marker() {
+    if let Some(path) = marker_path() {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// Version dont l'installation a échoué au dernier lancement (l'application a
+/// été relancée avec l'ancienne version) ; lue une seule fois, à afficher.
+pub fn failed_update() -> Option<Version> {
+    static FAILED: std::sync::OnceLock<Option<Version>> = std::sync::OnceLock::new();
+    FAILED
+        .get_or_init(|| {
+            let path = marker_path()?;
+            let content = std::fs::read_to_string(&path).ok()?;
+            let _ = std::fs::remove_file(&path);
+            marker_outcome(&content, &current_version())
+        })
+        .clone()
+}
+
+fn marker_path() -> Option<PathBuf> {
+    update_dir()
+        .ok()?
+        .parent()
+        .map(|d| d.join("update-pending.txt"))
 }
 
 #[cfg(test)]
@@ -1133,6 +1187,16 @@ mod tests {
     // ── Updater ──
 
     #[test]
+    fn install_reports_busy_or_nothing_to_install() {
+        let updater = Updater::new(|| {});
+        assert_eq!(updater.install(), InstallStart::NoOffer);
+        updater.inner.lock().unwrap().status = Status::Checking;
+        assert_eq!(updater.install(), InstallStart::Busy);
+        updater.inner.lock().unwrap().status = Status::Verifying;
+        assert_eq!(updater.install(), InstallStart::Busy);
+    }
+
+    #[test]
     fn later_hides_the_offer_until_next_launch() {
         let updater = Updater::new(|| {});
         let offer = Offer {
@@ -1182,5 +1246,17 @@ mod tests {
     fn live_check_against_github() {
         let r = check_for_update().expect("GitHub reachable");
         eprintln!("{r:?}");
+    }
+
+    #[test]
+    fn a_marker_for_a_newer_version_means_the_install_failed() {
+        let current = v("1.2.4");
+        assert_eq!(marker_outcome("1.2.5", &current), Some(v("1.2.5")));
+        assert_eq!(marker_outcome("1.2.5\n", &current), Some(v("1.2.5")));
+        // installation réussie : la version qui tourne est celle visée
+        assert_eq!(marker_outcome("1.2.4", &current), None);
+        assert_eq!(marker_outcome("1.2.3", &current), None);
+        assert_eq!(marker_outcome("garbage", &current), None);
+        assert_eq!(marker_outcome("", &current), None);
     }
 }
