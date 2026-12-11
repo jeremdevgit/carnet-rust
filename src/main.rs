@@ -13,6 +13,7 @@ mod desktop;
 mod management_ui;
 mod media_ui;
 mod sync_ui;
+mod update_ui;
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use std::{
     path::PathBuf,
@@ -77,6 +78,10 @@ struct App {
     tag_title: String,
     confirm_purge: bool,
     confirm_gc: bool,
+    updater: carnet_rust::update::Updater,
+    update_schedule: carnet_rust::update::Schedule,
+    update_auto: bool,
+    install_attempted: bool,
 }
 impl App {
     fn from_store(store: Store, ctx: &egui::Context) -> Result<Self> {
@@ -88,6 +93,7 @@ impl App {
         let dark = store.setting("dark")?.as_deref() != Some("false");
         configure_fonts(ctx);
         set_glass_style(ctx, dark);
+        let update_auto = store.setting("auto_update")?.as_deref() != Some("false");
         let sync_config = carnet_rust::sync::load_config(&store).unwrap_or_default();
         if store.notebooks()?.is_empty() && sync_config.server.is_empty() {
             store.create_notebook(tr("Carnets", lang), None)?;
@@ -155,6 +161,13 @@ impl App {
             tag_title: String::new(),
             confirm_purge: false,
             confirm_gc: false,
+            updater: {
+                let repaint = ctx.clone();
+                carnet_rust::update::Updater::new(move || repaint.request_repaint())
+            },
+            update_schedule: carnet_rust::update::Schedule::new(Instant::now()),
+            update_auto,
+            install_attempted: false,
         };
         app.refresh()?;
         if let Some(id) = app.store.first_draft_id()? {
@@ -988,6 +1001,7 @@ impl App {
                             self.fail(e);
                         }
                     }
+                    self.update_settings(ui);
                     ui.label(tr("Stockage local chiffré.", self.lang));
                 });
             self.settings = open;
@@ -1221,7 +1235,9 @@ impl App {
         if ctx.input(|i| i.viewport().close_requested()) && !self.save_draft() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
+        self.update_tick(&ctx);
         self.top(ui);
+        self.update_banner(ui);
         self.sidebar(ui);
         self.editor(ui);
         self.windows(&ctx);
@@ -1682,6 +1698,7 @@ fn profile_path() -> Result<PathBuf> {
         .ok_or(Error::Invalid("user data directory unavailable"))
 }
 fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    carnet_rust::update::cleanup();
     let profile = profile_path()?;
     eframe::run_native(
         "Carnet de notes",

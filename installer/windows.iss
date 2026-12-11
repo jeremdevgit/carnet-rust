@@ -23,6 +23,7 @@ SolidCompression=yes
 LicenseFile=..\LICENSE
 WizardStyle=modern
 CloseApplications=yes
+RestartApplications=no
 
 [Languages]
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
@@ -57,7 +58,15 @@ Name: "{group}\Carnet de notes"; Filename: "{app}\CarnetDeNotes.exe"; WorkingDir
 Name: "{group}\{cm:UninstallProgram,Carnet de notes}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Carnet de notes"; Filename: "{app}\CarnetDeNotes.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
+; The encrypted notebook profile lives in the user's AppData and is never removed by the uninstaller.
+
 [Run]
 Filename: "{app}\CarnetDeNotes.exe"; Description: "{cm:LaunchProgram,Carnet de notes}"; Flags: nowait postinstall skipifsilent
+; Automatic update: the app starts the installer with /VERYSILENT ... /RELAUNCH=1 and is restarted here.
+Filename: "{app}\CarnetDeNotes.exe"; Flags: nowait runasoriginaluser; Check: RelaunchRequested
 
-; The encrypted notebook profile lives in the user's AppData and is never removed by the uninstaller.
+[Code]
+function RelaunchRequested: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;

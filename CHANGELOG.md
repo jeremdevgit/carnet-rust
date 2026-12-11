@@ -1,5 +1,19 @@
 # Changelog / Historique
 
+## Non publié / Unreleased
+
+**Français**
+
+- Mise à jour automatique signée : recherche 10 s après le déverrouillage du carnet puis toutes les 24 h, bandeau « Version X disponible » avec les nouveautés, « Installer » / « Plus tard », réglage « Rechercher les mises à jour automatiquement » (Paramètres) et bouton « Rechercher maintenant ». L'installateur est téléchargé dans le dossier privé de l'application, sa signature minisign (clé publique intégrée, liée au nom du fichier et à la version) est vérifiée, puis il est lancé en silencieux (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1`) ; Carnet de notes se ferme (brouillon enregistré), est remplacé en gardant le profil chiffré, et se relance. Seule connexion ajoutée : GitHub.
+- La publication d'une version signe l'installateur en CI (`…-Setup.exe.sig`).
+- Dernière installation manuelle : cette version est la première à contenir la mise à jour automatique.
+
+### English
+
+- Signed automatic updates: check 10 s after the notebook is unlocked then every 24 h, a "Version X available" banner with release notes, "Install" / "Later", a "Check for updates automatically" setting (Settings) and a "Check now" button. The installer is downloaded to the app's private folder, its minisign signature (embedded public key, bound to the file name and version) is verified, then it is run silently (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1`); Carnet de notes closes (draft saved), is replaced keeping the encrypted profile, and restarts. The only added connection is GitHub.
+- Publishing a release now signs the installer in CI (`…-Setup.exe.sig`).
+- Last manual install: this is the first version containing automatic updates.
+
 ## 0.6.1 — 2026-12-11 — Sécurité / Security
 
 - `serde_json` 1.0.157 : corrige RUSTSEC-2026-0649, RUSTSEC-2026-0650 et RUSTSEC-2026-0659 (lecture de JSON non fiable). `serde` 1.0.230 (la 1.0.229 a été retirée). Aucune nouvelle fonctionnalité.
