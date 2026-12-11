@@ -1,5 +1,10 @@
 # Changelog / Historique
 
+## 0.6.1 — 2026-12-11 — Sécurité / Security
+
+- `serde_json` 1.0.157 : corrige RUSTSEC-2026-0649, RUSTSEC-2026-0650 et RUSTSEC-2026-0659 (lecture de JSON non fiable). `serde` 1.0.230 (la 1.0.229 a été retirée). Aucune nouvelle fonctionnalité.
+- `serde_json` 1.0.157: fixes RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659 (untrusted JSON parsing). `serde` 1.0.230 (1.0.229 was yanked). No new features.
+
 ## 0.6.0 — 2026-12-03 (development / développement)
 
 Français : mises à jour des dépendances (eframe/egui 0.38, egui_commonmark 0.27, keyring 4 via keyring-core, base64 0.23, url 2.5.9 corrigeant RUSTSEC-2026-0592). `chrono` (non maintenu) est remplacé par `jiff` et `fs2` par le verrou de fichier de la bibliothèque standard ; les formats de dates (Joplin, ISO 8601) sont inchangés et couverts par des tests. Les clés déjà enregistrées dans le trousseau restent lisibles (mêmes noms de service et de compte). Les métadonnées JSON reçues d'un serveur ou d'un fichier JEX sont désormais bornées (taille, nombre de clés).
