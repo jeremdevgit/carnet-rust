@@ -1246,8 +1246,14 @@ impl App {
         self.security_windows(&ctx);
         self.management_windows(&ctx);
         self.sync_windows(&ctx);
-        // Defense in depth: only our fixed About URL may leave this native app.
-        ctx.output_mut(|o|o.commands.retain(|c|!matches!(c,egui::OutputCommand::OpenUrl(u) if u.url!="https://github.com/jeremdevgit")));
+        // Defense in depth: only our fixed About URL and our own release pages (update fallback link) may leave this native app.
+        ctx.output_mut(|o| {
+            o.commands.retain(|c| {
+                !matches!(c, egui::OutputCommand::OpenUrl(u)
+                    if u.url != "https://github.com/jeremdevgit"
+                        && !carnet_rust::update::is_release_page(&u.url))
+            })
+        });
     }
 }
 impl App {

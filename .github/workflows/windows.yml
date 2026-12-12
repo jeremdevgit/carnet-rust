@@ -73,6 +73,17 @@ jobs:
         with:
           name: CarnetDeNotes-Windows-x64
           path: dist
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the tag matches the Cargo.toml version
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $version = $env:RELEASE_TAG -replace '^v', ''
+          $cargo = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches.Groups[1].Value
+          if ($cargo -ne $version) { throw "The tag $env:RELEASE_TAG ($version) does not match the Cargo.toml version ($cargo). Bump Cargo.toml before publishing." }
       - name: Sign the installer (automatic update)
         shell: pwsh
         env:

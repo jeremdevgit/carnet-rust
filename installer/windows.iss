@@ -78,8 +78,12 @@ var
 begin
   if RelaunchRequested then
   begin
-    Exe := ExpandConstant('{app}\CarnetDeNotes.exe');
-    if FileExists(Exe) then
-      ExecAsOriginalUser(Exe, '', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ResultCode);
+    try
+      Exe := ExpandConstant('{app}\CarnetDeNotes.exe');
+      if FileExists(Exe) then
+        ExecAsOriginalUser(Exe, '', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ResultCode);
+    except
+      // the app folder may be undefined if setup stopped very early: nothing to relaunch
+    end;
   end;
 end;
