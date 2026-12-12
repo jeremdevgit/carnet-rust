@@ -1,6 +1,6 @@
 # Changelog / Historique
 
-## Non publié / Unreleased
+## 0.7.0 — 2026-12-12 — Mise à jour automatique
 
 **Français**
 
