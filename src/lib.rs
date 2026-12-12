@@ -82,7 +82,7 @@ pub(crate) fn parse_rfc2822_ms(s: &str) -> Option<i64> {
 /// `YYYY-MM-DD` -> milliseconds at 12:00 UTC of that day.
 pub fn date_noon_ms(s: &str) -> Option<i64> {
     let d = jiff::civil::Date::strptime("%Y-%m-%d", s).ok()?;
-    match d.at(12, 0, 0, 0).to_zoned(jiff::tz::TimeZone::UTC) {
+    match d.at(12, 0, 0, 0).to_zoned_datetime(jiff::tz::TimeZone::UTC) {
         Ok(t) => Some(t.timestamp().as_millisecond()),
         // 9999-12-31 (and the very first days of year -9999) lie beyond what jiff represents
         Err(_) if d.year() >= 9999 => Some(CLAMP_MAX_MS),
