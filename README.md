@@ -53,6 +53,8 @@ Carnet de notes is a native Windows notebook app with a Liquid Glass inspired li
 
 Sync runs on open and every five minutes while unlocked; notes stay editable offline. **Joplin end-to-end encryption is supported** both ways (verified with Joplin CLI 3.7.1). Conflicts ask for an explicit choice, and a batch deleting 90% of your notes is stopped as a safety measure. HTTP is allowed only on loopback, redirects are refused, TLS verification stays on. Without E2EE, the server can read synced content.
 
+**Automatic updates.** Carnet de notes looks for a new version on GitHub (github.com) 10 s after launch and then every 24 h — this can be turned off in Settings. Nothing else is sent, no telemetry; the downloaded installer is only run after its signature is verified, and your notes and settings are kept.
+
 ## Install
 
 Download `CarnetDeNotes-<version>-Windows-x64-Setup.exe` from the [latest release](https://github.com/jeremdevgit/carnet-rust/releases/latest) and run it — per user, no administrator rights. It needs an OpenGL desktop driver; Mica is used on Windows 11. The executable is unsigned, so SmartScreen may ask for confirmation. Profiles from earlier versions open as they are.

@@ -53,6 +53,8 @@ Carnet de notes 是一款原生 Windows 笔记本应用，采用受 Liquid Glass
 
 打开时以及解锁期间每五分钟同步一次；离线时笔记仍可编辑。**支持 Joplin 端到端加密**，双向均可（已用 Joplin CLI 3.7.1 验证）。冲突需要你明确选择；如果某批操作会删除 90% 的笔记，会被安全机制拦下。HTTP 仅允许本机回环地址，拒绝重定向，TLS 校验始终开启。未启用 E2EE 时，服务器可以读取同步内容。
 
+**自动更新。** Carnet de notes 在启动 10 秒后以及此后每 24 小时到 GitHub (github.com) 检查新版本，可在设置中关闭。不发送其他任何内容，无遥测；下载的安装程序只有在签名验证通过后才会运行，笔记和设置会保留。
+
 ## 安装
 
 从[最新版本](https://github.com/jeremdevgit/carnet-rust/releases/latest)下载 `CarnetDeNotes-<版本>-Windows-x64-Setup.exe` 并运行——按用户安装，无需管理员权限。需要 OpenGL 显卡驱动；在 Windows 11 上使用 Mica 效果。程序未签名，SmartScreen 可能会要求确认。旧版本的配置文件可直接打开。

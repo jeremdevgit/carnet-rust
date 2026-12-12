@@ -53,6 +53,8 @@ O Carnet de notes é uma aplicação de cadernos nativa para Windows, com uma in
 
 A sincronização corre ao abrir e a cada cinco minutos enquanto estiver desbloqueado; as notas continuam editáveis offline. **A encriptação ponto a ponto do Joplin é suportada** nos dois sentidos (verificada com o Joplin CLI 3.7.1). Os conflitos pedem uma escolha explícita e um lote que apague 90% das notas é travado por segurança. HTTP só é permitido localmente, os redirecionamentos são recusados e a verificação TLS mantém-se ativa. Sem E2EE, o servidor pode ler o conteúdo sincronizado.
 
+**Atualizações automáticas.** O Carnet de notes procura uma nova versão no GitHub (github.com) 10 s após iniciar e depois a cada 24 h; é possível desativar nas Configurações. Nada mais é enviado, sem telemetria; o instalador baixado só é executado depois de verificar sua assinatura, e suas notas e configurações são mantidas.
+
 ## Instalar
 
 Transfira `CarnetDeNotes-<versão>-Windows-x64-Setup.exe` da [versão mais recente](https://github.com/jeremdevgit/carnet-rust/releases/latest) e execute-o — por utilizador, sem direitos de administrador. Precisa de um controlador OpenGL; no Windows 11 usa Mica. O executável não está assinado, por isso o SmartScreen pode pedir confirmação. Os perfis de versões anteriores abrem tal como estão.

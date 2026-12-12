@@ -1,6 +1,8 @@
 name: Windows build and tests
 on:
   workflow_dispatch:
+  release:
+    types: [published]
   push:
     branches: [main]
     paths:
@@ -59,3 +61,50 @@ jobs:
         with:
           name: CarnetDeNotes-Windows-x64
           path: dist/*
+  publication:
+    # Only on a published release: the only job holding the signing secrets and write access.
+    if: github.event_name == 'release'
+    needs: windows
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: CarnetDeNotes-Windows-x64
+          path: dist
+      - name: Check the tag matches the Cargo.toml version
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $version = $env:RELEASE_TAG -replace '^v', ''
+          $cargo = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches.Groups[1].Value
+          if ($cargo -ne $version) { throw "The tag $env:RELEASE_TAG ($version) does not match the Cargo.toml version ($cargo). Bump Cargo.toml before publishing." }
+      - name: Sign the installer (automatic update)
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATE_SIGNING_KEY_PASSWORD }}
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
+            Write-Error 'Secret UPDATE_SIGNING_KEY is missing: a release cannot be published without a signed installer.'
+            exit 1
+          }
+          $version = $env:RELEASE_TAG -replace '^v', ''
+          $setup = Get-ChildItem dist -Filter "CarnetDeNotes-$version-Windows-x64-Setup.exe" | Select-Object -First 1
+          if (-not $setup) { throw "dist/CarnetDeNotes-$version-Windows-x64-Setup.exe not found: the installer version must match the tag $env:RELEASE_TAG." }
+          npx --yes @tauri-apps/cli@2.13.0 signer sign --app-version $version $setup.FullName
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$($setup.FullName).sig")) { throw 'Signing failed.' }
+      - name: Add the files to the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $files = Get-ChildItem dist -File | Where-Object { $_.Name -match '-Setup\.exe(\.sig)?$' -or $_.Name -eq 'SHA256SUMS.txt' } | ForEach-Object { $_.FullName }
+          gh release upload --repo "$env:GITHUB_REPOSITORY" --clobber -- "$env:RELEASE_TAG" @files

@@ -23,6 +23,7 @@ SolidCompression=yes
 LicenseFile=..\LICENSE
 WizardStyle=modern
 CloseApplications=yes
+RestartApplications=no
 
 [Languages]
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
@@ -57,7 +58,32 @@ Name: "{group}\Carnet de notes"; Filename: "{app}\CarnetDeNotes.exe"; WorkingDir
 Name: "{group}\{cm:UninstallProgram,Carnet de notes}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Carnet de notes"; Filename: "{app}\CarnetDeNotes.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
+; The encrypted notebook profile lives in the user's AppData and is never removed by the uninstaller.
+
 [Run]
 Filename: "{app}\CarnetDeNotes.exe"; Description: "{cm:LaunchProgram,Carnet de notes}"; Flags: nowait postinstall skipifsilent
 
-; The encrypted notebook profile lives in the user's AppData and is never removed by the uninstaller.
+[Code]
+function RelaunchRequested: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;
+
+{ Automatic update: restart the app when setup ends, even if the installation failed
+  (the previous version is relaunched and reports the failure on its next start). }
+procedure DeinitializeSetup;
+var
+  ResultCode: Integer;
+  Exe: String;
+begin
+  if RelaunchRequested then
+  begin
+    try
+      Exe := ExpandConstant('{app}\CarnetDeNotes.exe');
+      if FileExists(Exe) then
+        ExecAsOriginalUser(Exe, '', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ResultCode);
+    except
+      // the app folder may be undefined if setup stopped very early: nothing to relaunch
+    end;
+  end;
+end;

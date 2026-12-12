@@ -13,6 +13,7 @@ pub mod store;
 pub mod sync;
 #[cfg(test)]
 mod sync_e2e;
+pub mod update;
 pub mod vault;
 mod webdav;
 

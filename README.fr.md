@@ -53,6 +53,8 @@ Carnet de notes est une application de carnets native pour Windows, à l'interfa
 
 La synchro tourne à l'ouverture puis toutes les cinq minutes tant que le coffre est déverrouillé ; les notes restent modifiables hors ligne. **Le chiffrement de bout en bout de Joplin est pris en charge** dans les deux sens (vérifié avec Joplin CLI 3.7.1). Les conflits demandent un choix explicite, et un lot supprimant 90 % de vos notes est stoppé par sécurité. HTTP n'est autorisé qu'en local, les redirections sont refusées, la vérification TLS reste active. Sans E2EE, le serveur peut lire le contenu synchronisé.
 
+**Mises à jour automatiques.** Carnet de notes cherche une nouvelle version sur GitHub (github.com) 10 s après le lancement puis toutes les 24 h — désactivable dans les Paramètres. Rien d'autre n'est envoyé, aucune télémétrie ; l'installateur téléchargé n'est lancé qu'après vérification de sa signature, vos notes et réglages sont conservés.
+
 ## Installer
 
 Téléchargez `CarnetDeNotes-<version>-Windows-x64-Setup.exe` depuis la [dernière version](https://github.com/jeremdevgit/carnet-rust/releases/latest) et lancez-le — par utilisateur, sans droits administrateur. Il faut un pilote OpenGL ; Mica est utilisé sous Windows 11. L'exécutable n'est pas signé, SmartScreen peut demander confirmation. Les profils des versions précédentes s'ouvrent tels quels.
