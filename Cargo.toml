@@ -40,7 +40,7 @@ ccm = "0.6"
 aes = "0.9"
 hex = "0.4"
 pbkdf2 = { version = "0.13", features = ["hmac"] }
-getrandom = "0.3"
+getrandom = "0.4"
 semver = "1"
 minisign-verify = "0.3"
 
