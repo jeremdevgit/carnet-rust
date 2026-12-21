@@ -87,7 +87,7 @@ impl TestDav {
         dav
     }
     fn mkcol(&self) {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let client = reqwest::blocking::Client::new();
         let r = client
             .request(reqwest::Method::from_bytes(b"MKCOL").unwrap(), &self.url)

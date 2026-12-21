@@ -340,8 +340,7 @@ pub fn verify_signature(
 fn client(timeout: Duration) -> Result<reqwest::blocking::Client, UpdateError> {
     static TLS: std::sync::Once = std::sync::Once::new();
     TLS.call_once(|| {
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     });
     reqwest::blocking::Client::builder()
         // chaque redirection doit rester chez GitHub
