@@ -1,5 +1,17 @@
 # Changelog / Historique
 
+## 0.7.1 — 2026-12-21 — Sécurité / Security
+
+**Français**
+
+- Connexions chiffrées (synchronisation Nextcloud / WebDAV / Joplin et mise à jour automatique) : le fournisseur cryptographique de rustls passe de `ring` à `aws-lc-rs`, qui ajoute l'échange de clés post-quantique hybride X25519MLKEM768 avec les serveurs qui le proposent (protection contre l'enregistrement aujourd'hui pour un déchiffrement futur). Aucun changement pour les données ni les réglages.
+- Mises à jour mineures des dépendances (groupe minor-and-patch).
+
+### English
+
+- Encrypted connections (Nextcloud / WebDAV / Joplin sync and automatic updates): rustls' crypto provider moves from `ring` to `aws-lc-rs`, adding hybrid post-quantum key exchange X25519MLKEM768 with servers that offer it (protection against harvest-now-decrypt-later). No change to data or settings.
+- Minor dependency updates (minor-and-patch group).
+
 ## 0.7.0 — 2026-12-12 — Mise à jour automatique
 
 **Français**
