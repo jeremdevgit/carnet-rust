@@ -1,4 +1,7 @@
-#define AppVersion "0.7.0"
+; Given by tools/package.ps1 from Cargo.toml: the only place where the version is written.
+#ifndef AppVersion
+  #error AppVersion is missing: build the installer with tools/package.ps1
+#endif
 
 [Setup]
 AppId={{7C1F4E2A-9B3D-4C6E-A8F1-CA12E7D5B9E0}
