@@ -19,7 +19,7 @@ thiserror = "2"
 zeroize = "1.8"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls-no-provider"] }
 sha2 = "0.11"
-quick-xml = "0.42"
+quick-xml = "0.43"
 keyring-core = "1"
 rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
 uuid = { version = "1", features = ["v4"] }
